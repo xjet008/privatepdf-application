@@ -1,0 +1,8 @@
+{
+  "experimentalServices": {
+    "streamlit": {
+      "entrypoint": "privatepdf/pyproject.toml",
+      "routePrefix": "/"
+    }
+  }
+}
