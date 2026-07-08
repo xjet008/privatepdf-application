@@ -1,8 +1,12 @@
 {
   "experimentalServices": {
+    "nextjs": {
+      "entrypoint": "package.json",
+      "routePrefix": "/"
+    },
     "streamlit": {
       "entrypoint": "privatepdf/pyproject.toml",
-      "routePrefix": "/"
+      "routePrefix": "/app"
     }
   }
 }
