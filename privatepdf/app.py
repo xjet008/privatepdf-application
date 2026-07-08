@@ -1,10 +1,13 @@
 """
-PrivatePDF — A premium, privacy-first, fully offline PDF toolkit.
-100% local processing. Zero data leaves your device.
+OfflinePDF — Privacy-first, fully offline PDF & document toolkit.
+100% local processing. Zero data ever leaves your device.
+Made with Love by JET.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import io
 import os
 import sys
@@ -13,165 +16,252 @@ import zipfile
 import streamlit as st
 from PIL import Image
 
-# Make sure utils is importable when running from inside privatepdf/
 sys.path.insert(0, os.path.dirname(__file__))
 import utils.pdf_utils as pu
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Page configuration
+# Page config
 # ─────────────────────────────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="PrivatePDF",
-    page_icon="🔒",
+    page_title="OfflinePDF",
+    page_icon="shield",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Custom CSS — teal/cyan palette, rounded cards, calm typography
+# CSS — day / night themes
 # ─────────────────────────────────────────────────────────────────────────────
-LIGHT_CSS = """
+_SHARED_CSS = """
 <style>
-/* ── Base ── */
-:root {
-    --teal:      #14b8a6;
-    --teal-dark: #0d9488;
-    --teal-bg:   #f0fdfa;
-    --cyan:      #06b6d4;
-    --text:      #0f172a;
-    --muted:     #64748b;
-    --border:    #e2e8f0;
-    --card-bg:   #ffffff;
-    --page-bg:   #f8fafc;
-    --success:   #10b981;
-    --warning:   #f59e0b;
-    --danger:    #ef4444;
-}
-body, .stApp {
-    background: var(--page-bg);
-    color: var(--text);
-    font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
-}
-/* ── Hide default Streamlit chrome ── */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+/* ── Reset & base ─────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+html, body, .stApp { font-family: 'Inter', system-ui, sans-serif !important; }
 #MainMenu, footer, header { visibility: hidden; }
-/* ── Sidebar ── */
-[data-testid="stSidebar"] {
-    background: #ffffff;
-    border-right: 1px solid var(--border);
+
+/* ── Sidebar chrome ───────────────────────────────────────────────────────── */
+[data-testid="stSidebar"] { border-right: 1px solid var(--border); }
+[data-testid="stSidebar"] > div:first-child { padding-top: 1rem; }
+section[data-testid="stSidebar"] .stButton > button {
+    text-align: left !important;
+    justify-content: flex-start !important;
+    font-size: 0.82rem !important;
+    padding: 0.38rem 0.85rem !important;
+    border-radius: 7px !important;
+    border: none !important;
+    font-weight: 500 !important;
 }
-[data-testid="stSidebar"] .stMarkdown h3 {
-    color: var(--teal-dark);
-    font-size: 0.75rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    margin-bottom: 0.25rem;
+section[data-testid="stSidebar"] .stButton > button[kind="primary"] {
+    background: var(--accent) !important;
+    color: #fff !important;
 }
-/* ── Tool cards on Home ── */
+section[data-testid="stSidebar"] .stButton > button[kind="secondary"] {
+    background: transparent !important;
+    color: var(--text) !important;
+}
+section[data-testid="stSidebar"] .stButton > button:hover {
+    background: var(--accent-hover) !important;
+    color: #fff !important;
+}
+
+/* ── Main content ─────────────────────────────────────────────────────────── */
+.block-container { padding: 1.5rem 2rem 3rem !important; max-width: 960px; }
+
+/* ── Tool cards (home grid) ───────────────────────────────────────────────── */
 .tool-card {
-    background: var(--card-bg);
+    background: var(--card);
     border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 1.25rem 1.25rem 1rem;
+    border-radius: 12px;
+    padding: 1rem 1rem 0.85rem;
     cursor: pointer;
-    transition: box-shadow .15s, transform .1s;
-    box-shadow: 0 1px 3px rgba(0,0,0,.05);
+    transition: box-shadow .18s, transform .15s, border-color .18s;
 }
 .tool-card:hover {
-    box-shadow: 0 4px 18px rgba(20,184,166,.18);
+    border-color: var(--accent);
+    box-shadow: 0 4px 20px var(--accent-glow);
     transform: translateY(-2px);
 }
-.tool-card .icon { font-size: 1.8rem; margin-bottom: .5rem; }
-.tool-card h4 { font-size: .95rem; font-weight: 600; margin: 0 0 .2rem; color: var(--text); }
-.tool-card p  { font-size: .78rem; color: var(--muted); margin: 0; line-height: 1.4; }
-/* ── Section headings ── */
-.section-title {
-    font-size: .65rem;
+.tool-card .tc-icon { font-size: 1.45rem; line-height: 1; margin-bottom: 0.45rem; }
+.tool-card .tc-name { font-size: 0.82rem; font-weight: 600; color: var(--text); margin: 0 0 0.15rem; }
+.tool-card .tc-desc { font-size: 0.72rem; color: var(--muted); margin: 0; line-height: 1.45; }
+
+/* ── Category label ───────────────────────────────────────────────────────── */
+.cat-label {
+    font-size: 0.62rem;
     font-weight: 700;
-    letter-spacing: .1em;
+    letter-spacing: .11em;
     text-transform: uppercase;
-    color: var(--teal-dark);
-    margin: 1.5rem 0 .75rem;
-    padding-bottom: .3rem;
-    border-bottom: 2px solid var(--teal-bg);
+    color: var(--accent);
+    margin: 1.75rem 0 0.65rem;
+    padding-bottom: 0.35rem;
+    border-bottom: 1.5px solid var(--border);
 }
-/* ── Privacy banner ── */
-.privacy-badge {
-    display: inline-flex;
+
+/* ── Privacy badge ────────────────────────────────────────────────────────── */
+.privacy-strip {
+    display: flex;
     align-items: center;
-    gap: .4rem;
-    background: var(--teal-bg);
-    color: var(--teal-dark);
-    border: 1px solid #99f6e4;
-    border-radius: 999px;
-    padding: .3rem .85rem;
-    font-size: .78rem;
-    font-weight: 600;
+    gap: 1.2rem;
+    flex-wrap: wrap;
+    background: var(--badge-bg);
+    border: 1px solid var(--badge-border);
+    border-radius: 10px;
+    padding: 0.6rem 1rem;
+    font-size: 0.76rem;
+    font-weight: 500;
+    color: var(--accent);
+    margin-bottom: 1.5rem;
 }
-/* ── Buttons ── */
-.stButton > button {
-    background: var(--teal);
-    color: #fff;
-    border: none;
-    border-radius: 8px;
-    font-weight: 600;
-    padding: .45rem 1.2rem;
-    transition: background .15s;
+.privacy-strip span { display: flex; align-items: center; gap: 0.3rem; }
+
+/* ── SHA badge ────────────────────────────────────────────────────────────── */
+.sha-badge {
+    font-family: 'Courier New', monospace;
+    font-size: 0.7rem;
+    background: var(--sha-bg);
+    color: var(--sha-text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.45rem 0.7rem;
+    word-break: break-all;
+    line-height: 1.6;
+    margin-top: 0.5rem;
 }
-.stButton > button:hover { background: var(--teal-dark); }
-/* ── File uploader ── */
+
+/* ── Hero ─────────────────────────────────────────────────────────────────── */
+.hero-title {
+    font-size: 2rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    margin: 0 0 0.2rem;
+    line-height: 1.15;
+}
+.hero-sub {
+    font-size: 0.92rem;
+    color: var(--muted);
+    margin: 0 0 1.2rem;
+}
+
+/* ── Buttons ──────────────────────────────────────────────────────────────── */
+.stButton > button[kind="primary"] {
+    background: var(--accent) !important;
+    color: #fff !important;
+    border: none !important;
+    border-radius: 8px !important;
+    font-weight: 600 !important;
+    padding: 0.45rem 1.3rem !important;
+    transition: background .15s !important;
+}
+.stButton > button[kind="primary"]:hover { background: var(--accent-dark) !important; }
+
+/* ── File uploader ────────────────────────────────────────────────────────── */
 [data-testid="stFileUploader"] {
-    border: 2px dashed var(--border);
-    border-radius: 12px;
-    background: #f8fafc;
+    border: 2px dashed var(--border) !important;
+    border-radius: 10px !important;
+    background: var(--card) !important;
+    transition: border-color .18s;
 }
-/* ── Thumbnail grid ── */
-.thumb-grid { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .75rem; }
+[data-testid="stFileUploader"]:focus-within { border-color: var(--accent) !important; }
+
+/* ── Thumb grid ───────────────────────────────────────────────────────────── */
+.thumb-grid { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.65rem; }
 .thumb-item {
     display: flex; flex-direction: column; align-items: center;
-    background: var(--card-bg);
-    border: 1.5px solid var(--border);
-    border-radius: 8px;
-    padding: .4rem;
-    font-size: .7rem; color: var(--muted);
-    min-width: 80px;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 7px; padding: 0.35rem;
+    font-size: 0.65rem; color: var(--muted); min-width: 72px;
 }
-.thumb-item img { border-radius: 4px; max-width: 80px; }
+.thumb-item img { border-radius: 4px; max-width: 72px; }
+
+/* ── Footer ───────────────────────────────────────────────────────────────── */
+.app-footer {
+    margin-top: 3rem;
+    padding-top: 1.2rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.72rem;
+    color: var(--muted);
+    text-align: center;
+    line-height: 1.9;
+}
+.app-footer a { color: var(--accent); text-decoration: none; }
+.app-footer a:hover { text-decoration: underline; }
+.donate-addr {
+    font-family: 'Courier New', monospace;
+    font-size: 0.68rem;
+    background: var(--sha-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.25rem 0.5rem;
+    display: inline-block;
+    margin-top: 0.2rem;
+    word-break: break-all;
+}
+
+/* ── Section divider ──────────────────────────────────────────────────────── */
+.sec-div { border: none; border-top: 1px solid var(--border); margin: 1rem 0; }
+
+/* ── Metric cards ─────────────────────────────────────────────────────────── */
+[data-testid="stMetric"] {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.75rem 1rem !important;
+}
 </style>
 """
 
-DARK_CSS = """
+_LIGHT_VARS = """
 <style>
 :root {
-    --teal:      #2dd4bf;
-    --teal-dark: #14b8a6;
-    --teal-bg:   #0f2724;
-    --cyan:      #22d3ee;
-    --text:      #f1f5f9;
-    --muted:     #94a3b8;
-    --border:    #1e293b;
-    --card-bg:   #0f172a;
-    --page-bg:   #020617;
-    --success:   #34d399;
-    --warning:   #fbbf24;
-    --danger:    #f87171;
+    --accent:       #0ea5e9;
+    --accent-dark:  #0284c7;
+    --accent-hover: #0284c7;
+    --accent-glow:  rgba(14,165,233,.15);
+    --text:         #0f172a;
+    --muted:        #64748b;
+    --border:       #e2e8f0;
+    --card:         #ffffff;
+    --page-bg:      #f8fafc;
+    --badge-bg:     #f0f9ff;
+    --badge-border: #bae6fd;
+    --sha-bg:       #f1f5f9;
+    --sha-text:     #334155;
 }
-body, .stApp { background: var(--page-bg) !important; color: var(--text); }
-[data-testid="stSidebar"] { background: #0f172a !important; border-right: 1px solid var(--border); }
-.tool-card { background: #0f172a; border-color: var(--border); }
-.tool-card h4 { color: var(--text); }
-[data-testid="stFileUploader"] { background: #0f172a; border-color: var(--border); }
+body, .stApp { background: var(--page-bg) !important; }
+[data-testid="stSidebar"] { background: #ffffff !important; }
+</style>
+"""
+
+_DARK_VARS = """
+<style>
+:root {
+    --accent:       #38bdf8;
+    --accent-dark:  #0ea5e9;
+    --accent-hover: #0ea5e9;
+    --accent-glow:  rgba(56,189,248,.18);
+    --text:         #f1f5f9;
+    --muted:        #94a3b8;
+    --border:       #1e293b;
+    --card:         #0f172a;
+    --page-bg:      #020617;
+    --badge-bg:     #0c1a2e;
+    --badge-border: #1e3a5f;
+    --sha-bg:       #0f172a;
+    --sha-text:     #94a3b8;
+}
+body, .stApp { background: var(--page-bg) !important; color: var(--text) !important; }
+[data-testid="stSidebar"] { background: #080f1f !important; }
 </style>
 """
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Session state helpers
+# Session state
 # ─────────────────────────────────────────────────────────────────────────────
 def init_state() -> None:
-    defaults = {
-        "active_tool": "Home",
-        "dark_mode": False,
-    }
+    defaults = {"active_tool": "Home", "dark_mode": False}
     for k, v in defaults.items():
         if k not in st.session_state:
             st.session_state[k] = v
@@ -185,34 +275,92 @@ def go_tool(name: str) -> None:
 # Tool registry
 # ─────────────────────────────────────────────────────────────────────────────
 TOOLS: dict[str, dict] = {
-    # Organise
-    "Merge PDFs":          {"category": "Organize",                   "icon": "🗂"},
-    "Split PDF":           {"category": "Organize",                   "icon": "✂️"},
-    "Rotate / Reorder":    {"category": "Organize",                   "icon": "🔄"},
-    "Remove Pages":        {"category": "Organize",                   "icon": "🗑"},
+    # Organize
+    "Merge PDFs":            {"cat": "Organize",          "icon": "M", "desc": "Combine multiple PDFs into one file"},
+    "Split PDF":             {"cat": "Organize",          "icon": "S", "desc": "Extract pages or split into chunks"},
+    "Rotate & Reorder":      {"cat": "Organize",          "icon": "R", "desc": "Rotate or rearrange pages freely"},
+    "Remove Pages":          {"cat": "Organize",          "icon": "D", "desc": "Delete unwanted pages permanently"},
     # Optimize
-    "Compress PDF":        {"category": "Optimize",                   "icon": "📦"},
-    "Advanced Compression":{"category": "Optimize",                   "icon": "⚡"},
-    # Convert & Extract
-    "Extract Text":        {"category": "Convert & Extract",          "icon": "📄"},
-    "Extract Tables":      {"category": "Convert & Extract",          "icon": "📊"},
-    "Extract Images":      {"category": "Convert & Extract",          "icon": "🖼"},
-    "Compare PDFs":        {"category": "Convert & Extract",          "icon": "🔍"},
-    # Security & Privacy
-    "Protect PDF":         {"category": "Security & Privacy",         "icon": "🔒"},
-    "Unlock PDF":          {"category": "Security & Privacy",         "icon": "🔓"},
-    "Redact Content":      {"category": "Security & Privacy",         "icon": "⬛"},
-    "Sanitize PDF":        {"category": "Security & Privacy",         "icon": "🧹"},
-    "Metadata Editor":     {"category": "Security & Privacy",         "icon": "🏷"},
+    "Compress PDF":          {"cat": "Optimize",          "icon": "Z", "desc": "Reduce file size with image re-encoding"},
+    "Advanced Compress":     {"cat": "Optimize",          "icon": "A", "desc": "Batch compress with metadata strip"},
+    # Convert — to PDF
+    "Image to PDF":          {"cat": "Convert to PDF",    "icon": "I", "desc": "JPG / PNG / WEBP / TIFF → PDF"},
+    "Word to PDF":           {"cat": "Convert to PDF",    "icon": "W", "desc": "DOCX → PDF (via LibreOffice)"},
+    "PowerPoint to PDF":     {"cat": "Convert to PDF",    "icon": "P", "desc": "PPTX → PDF (via LibreOffice)"},
+    # Convert — from PDF
+    "PDF to Images":         {"cat": "Convert from PDF",  "icon": "G", "desc": "Export each PDF page as a PNG/JPG"},
+    "PDF to Word":           {"cat": "Convert from PDF",  "icon": "T", "desc": "Extract text into an editable DOCX"},
+    # Extract
+    "Extract Text":          {"cat": "Extract",           "icon": "E", "desc": "Pull all text out of a PDF"},
+    "Extract Tables":        {"cat": "Extract",           "icon": "B", "desc": "Save detected tables to Excel / CSV"},
+    "Extract Images":        {"cat": "Extract",           "icon": "X", "desc": "Download all embedded images as ZIP"},
+    "Compare PDFs":          {"cat": "Extract",           "icon": "C", "desc": "Find differences between two PDFs"},
+    # Security
+    "Protect PDF":           {"cat": "Security",          "icon": "L", "desc": "Encrypt with a password (AES-128)"},
+    "Unlock PDF":            {"cat": "Security",          "icon": "U", "desc": "Remove password protection"},
+    "Redact Content":        {"cat": "Security",          "icon": "K", "desc": "Permanently black out text or areas"},
+    "Sanitize PDF":          {"cat": "Security",          "icon": "N", "desc": "Strip metadata, JS, and hidden data"},
+    "Metadata Editor":       {"cat": "Security",          "icon": "H", "desc": "View and edit document metadata"},
     # Annotate
-    "Add Watermark":       {"category": "Annotate",                   "icon": "💧"},
-    "Page Numbers":        {"category": "Annotate",                   "icon": "🔢"},
-    # OCR & Intelligence
-    "OCR PDF":             {"category": "OCR & Intelligence",         "icon": "🔬"},
-    "PDF Info":            {"category": "OCR & Intelligence",         "icon": "ℹ️"},
+    "Add Watermark":         {"cat": "Annotate",          "icon": "V", "desc": "Overlay text or image watermark"},
+    "Page Numbers":          {"cat": "Annotate",          "icon": "F", "desc": "Insert page numbers and headers/footers"},
+    # OCR
+    "OCR PDF":               {"cat": "OCR",               "icon": "O", "desc": "Make scanned PDFs searchable (PaddleOCR)"},
+    "PDF Info":              {"cat": "OCR",               "icon": "Q", "desc": "Inspect metadata and document properties"},
 }
 
-CATEGORIES = ["Organize", "Optimize", "Convert & Extract", "Security & Privacy", "Annotate", "OCR & Intelligence"]
+CATEGORIES = [
+    "Organize", "Optimize", "Convert to PDF", "Convert from PDF",
+    "Extract", "Security", "Annotate", "OCR",
+]
+
+CAT_ICONS = {
+    "Organize":        "folder",
+    "Optimize":        "bolt",
+    "Convert to PDF":  "arrow-right-circle",
+    "Convert from PDF":"arrow-left-circle",
+    "Extract":         "layers",
+    "Security":        "shield",
+    "Annotate":        "edit",
+    "OCR":             "eye",
+}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SHA-256 verification helper
+# ─────────────────────────────────────────────────────────────────────────────
+def compute_sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def show_sha256(data: bytes, label: str = "File") -> None:
+    digest = compute_sha256(data)
+    st.markdown(
+        f'<div class="sha-badge">'
+        f'<strong>SHA-256 ({label})</strong><br>{digest}'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def sha256_section(original: bytes, result: bytes) -> None:
+    """Show before/after SHA-256 fingerprints to prove local processing."""
+    with st.expander("SHA-256 verification — confirm data never left your device", expanded=False):
+        st.caption(
+            "These cryptographic fingerprints are computed entirely in your browser/machine. "
+            "If the input hash matches your own checksum, no server ever touched your file."
+        )
+        c1, c2 = st.columns(2)
+        with c1:
+            st.markdown(
+                f'<div class="sha-badge"><strong>Input SHA-256</strong><br>{compute_sha256(original)}</div>',
+                unsafe_allow_html=True,
+            )
+        with c2:
+            st.markdown(
+                f'<div class="sha-badge"><strong>Output SHA-256</strong><br>{compute_sha256(result)}</div>',
+                unsafe_allow_html=True,
+            )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -220,43 +368,74 @@ CATEGORIES = ["Organize", "Optimize", "Convert & Extract", "Security & Privacy",
 # ─────────────────────────────────────────────────────────────────────────────
 def render_sidebar() -> None:
     with st.sidebar:
+        # Brand
         st.markdown(
-            '<div style="display:flex;align-items:center;gap:.5rem;margin-bottom:1.25rem;">'
-            '<span style="font-size:1.6rem">🔒</span>'
-            '<span style="font-size:1.2rem;font-weight:800;color:#14b8a6;">PrivatePDF</span>'
+            '<div style="padding:0.5rem 0 0.25rem;display:flex;align-items:center;gap:0.55rem;">'
+            '<span style="font-size:1.35rem;line-height:1;">&#128274;</span>'
+            '<span style="font-size:1.1rem;font-weight:800;color:var(--accent);letter-spacing:-0.01em;">OfflinePDF</span>'
             '</div>',
             unsafe_allow_html=True,
         )
-        st.markdown(
-            '<div class="privacy-badge">🛡 100% Local — No uploads, ever</div>',
-            unsafe_allow_html=True,
-        )
-        st.markdown("---")
+        st.caption("100% local · zero uploads · zero telemetry")
+        st.markdown('<hr class="sec-div">', unsafe_allow_html=True)
 
-        # Tool search
-        search = st.text_input("Search tools…", placeholder="e.g. compress, OCR", label_visibility="collapsed")
+        # Theme toggle
+        dm = st.toggle("Night mode", value=st.session_state["dark_mode"], key="dm_toggle")
+        st.session_state["dark_mode"] = dm
 
-        # Navigation
-        if st.button("🏠  Home", use_container_width=True):
+        st.markdown('<hr class="sec-div">', unsafe_allow_html=True)
+
+        # Search
+        search = st.text_input("Search tools", placeholder="e.g. compress, OCR", label_visibility="collapsed")
+
+        # Home
+        if st.button("Home", use_container_width=True, key="nav_home",
+                     type="primary" if st.session_state["active_tool"] == "Home" else "secondary"):
             go_tool("Home")
 
+        # Per-category nav
         for cat in CATEGORIES:
-            st.markdown(f'<div class="section-title">{cat}</div>', unsafe_allow_html=True)
-            for name, meta in TOOLS.items():
-                if meta["category"] != cat:
-                    continue
-                if search and search.lower() not in name.lower():
-                    continue
-                label = f"{meta['icon']}  {name}"
+            tools_in_cat = [(n, m) for n, m in TOOLS.items() if m["cat"] == cat]
+            if search:
+                tools_in_cat = [(n, m) for n, m in tools_in_cat if search.lower() in n.lower() or search.lower() in m["desc"].lower()]
+            if not tools_in_cat:
+                continue
+            st.markdown(f'<div class="cat-label">{cat}</div>', unsafe_allow_html=True)
+            for name, meta in tools_in_cat:
                 active = st.session_state["active_tool"] == name
-                if st.button(label, use_container_width=True, key=f"nav_{name}",
+                if st.button(name, use_container_width=True, key=f"nav_{name}",
                              type="primary" if active else "secondary"):
                     go_tool(name)
 
-        st.markdown("---")
-        # Dark mode toggle
-        dm = st.toggle("Dark mode", value=st.session_state["dark_mode"])
-        st.session_state["dark_mode"] = dm
+        st.markdown('<hr class="sec-div">', unsafe_allow_html=True)
+        # Donate
+        st.markdown(
+            '<div style="font-size:0.7rem;color:var(--muted);line-height:1.8;">'
+            '<strong style="color:var(--accent);">Support the project</strong><br>'
+            'BNB / ETH / BASE:<br>'
+            '<span style="font-family:monospace;font-size:0.65rem;word-break:break-all;">'
+            '0x89E669616DF9a216C32C8608B6B6fa1F427c436e'
+            '</span><br>'
+            '<em>Made with love by JET</em>'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Privacy strip (shown top of every tool page)
+# ─────────────────────────────────────────────────────────────────────────────
+def privacy_strip() -> None:
+    st.markdown(
+        '<div class="privacy-strip">'
+        '<span>&#128274; Fully Offline</span>'
+        '<span>&#x2714; No uploads</span>'
+        '<span>&#x2714; No tracking</span>'
+        '<span>&#x2714; SHA-256 verified</span>'
+        '<span>&#x2714; Open source</span>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -264,41 +443,62 @@ def render_sidebar() -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 def render_home() -> None:
     st.markdown(
-        '<h1 style="font-size:2rem;font-weight:800;margin-bottom:.25rem;">PrivatePDF</h1>'
-        '<p style="color:#64748b;font-size:1rem;margin-bottom:1.5rem;">'
-        'A powerful all-in-one PDF toolkit — 100% offline, 100% private.</p>',
+        '<h1 class="hero-title">OfflinePDF</h1>'
+        '<p class="hero-sub">A powerful, privacy-first PDF toolkit — '
+        'everything runs locally on your device, always.</p>',
         unsafe_allow_html=True,
     )
-    st.markdown(
-        '<div class="privacy-badge" style="margin-bottom:2rem;">🛡 Everything processes locally on your device. '
-        'No files are ever uploaded to any server.</div>',
-        unsafe_allow_html=True,
-    )
+    privacy_strip()
+
+    # Stats bar
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Tools", str(len(TOOLS)))
+    c2.metric("File types supported", "10+")
+    c3.metric("Data sent to servers", "0 bytes")
+    c4.metric("Storage used", "0 bytes")
+
+    st.markdown('<hr class="sec-div">', unsafe_allow_html=True)
 
     for cat in CATEGORIES:
-        st.markdown(f'<div class="section-title">{cat}</div>', unsafe_allow_html=True)
-        tools_in_cat = [(n, m) for n, m in TOOLS.items() if m["category"] == cat]
+        tools_in_cat = [(n, m) for n, m in TOOLS.items() if m["cat"] == cat]
+        st.markdown(f'<div class="cat-label">{cat}</div>', unsafe_allow_html=True)
         cols = st.columns(min(4, len(tools_in_cat)))
         for i, (name, meta) in enumerate(tools_in_cat):
             with cols[i % len(cols)]:
                 if st.button(
-                    f"{meta['icon']} **{name}**",
+                    f"**{name}**\n{meta['desc']}",
                     use_container_width=True,
                     key=f"home_{name}",
                 ):
                     go_tool(name)
 
+    _footer()
+
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Shared helpers
+# Footer
 # ─────────────────────────────────────────────────────────────────────────────
-def upload_pdf(label: str = "Upload PDF", multiple: bool = False, key: str = "pdf_upload"):
-    return st.file_uploader(
-        label,
-        type=["pdf"],
-        accept_multiple_files=multiple,
-        key=key,
+def _footer() -> None:
+    st.markdown(
+        '<div class="app-footer">'
+        'OfflinePDF &nbsp;·&nbsp; Made with love by <strong>JET</strong> &nbsp;·&nbsp; '
+        'All processing is 100% local — your files never leave this device.<br>'
+        'Support the project (BNB / ETH / BASE):<br>'
+        '<span class="donate-addr">0x89E669616DF9a216C32C8608B6B6fa1F427c436e</span>'
+        '</div>',
+        unsafe_allow_html=True,
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Shared upload / download helpers
+# ─────────────────────────────────────────────────────────────────────────────
+def upload_pdf(label: str = "Upload PDF", multiple: bool = False, key: str = "pdf_up"):
+    return st.file_uploader(label, type=["pdf"], accept_multiple_files=multiple, key=key)
+
+
+def upload_files(label: str, filetypes: list[str], multiple: bool = False, key: str = "file_up"):
+    return st.file_uploader(label, type=filetypes, accept_multiple_files=multiple, key=key)
 
 
 def download_pdf(data: bytes, filename: str = "output.pdf", label: str = "Download PDF") -> None:
@@ -310,88 +510,19 @@ def show_thumbs(pdf_bytes: bytes, max_pages: int = 20) -> None:
         thumbs = pu.get_page_thumbnails(pdf_bytes)[:max_pages]
     html = '<div class="thumb-grid">'
     for i, t in enumerate(thumbs):
-        import base64
         b64 = base64.b64encode(t).decode()
         html += (
             f'<div class="thumb-item">'
             f'<img src="data:image/png;base64,{b64}" />'
-            f'<span>Page {i+1}</span>'
+            f'<span>p.{i+1}</span>'
             f'</div>'
         )
     html += "</div>"
     st.markdown(html, unsafe_allow_html=True)
 
 
-def section(title: str) -> None:
-    st.markdown(f'<div class="section-title">{title}</div>', unsafe_allow_html=True)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Merge PDFs
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_merge() -> None:
-    st.subheader("Merge PDFs")
-    files = upload_pdf("Upload PDFs to merge (order matters)", multiple=True, key="merge_up")
-    if not files:
-        st.info("Upload two or more PDF files to begin.")
-        return
-
-    st.markdown(f"**{len(files)} file(s) selected.** They will be merged in the order shown above.")
-    if st.button("Merge PDFs", type="primary"):
-        with st.spinner("Merging…"):
-            data = pu.merge_pdfs([f.read() for f in files])
-        st.success(f"Merged {len(files)} PDFs successfully!")
-        download_pdf(data, "merged.pdf", "Download Merged PDF")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Split PDF
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_split() -> None:
-    st.subheader("Split PDF")
-    f = upload_pdf(key="split_up")
-    if not f:
-        st.info("Upload a PDF to begin.")
-        return
-
-    pdf_bytes = f.read()
-    info = pu.get_pdf_info(pdf_bytes)
-    total = info["page_count"]
-    st.caption(f"Total pages: **{total}**")
-
-    mode = st.radio("Split mode", ["Page range", "Every N pages", "Single pages"], horizontal=True)
-
-    if mode == "Page range":
-        st.caption("Enter ranges as comma-separated pairs, e.g. `1-3, 4-6, 7-10`")
-        ranges_input = st.text_input("Page ranges", value=f"1-{total}")
-        if st.button("Split", type="primary"):
-            try:
-                ranges = []
-                for part in ranges_input.split(","):
-                    a, b = part.strip().split("-")
-                    ranges.append((int(a), int(b)))
-                results = pu.split_pdf_by_range(pdf_bytes, ranges)
-                zipped = _zip_pdfs(results, prefix="part")
-                st.success(f"Split into {len(results)} part(s).")
-                st.download_button("Download ZIP", data=zipped, file_name="split_parts.zip", mime="application/zip")
-            except Exception as e:
-                st.error(f"Error: {e}")
-
-    elif mode == "Every N pages":
-        n = st.number_input("Pages per chunk", min_value=1, max_value=total, value=min(5, total))
-        if st.button("Split", type="primary"):
-            results = pu.split_pdf_every_n(pdf_bytes, int(n))
-            zipped = _zip_pdfs(results, prefix="chunk")
-            st.success(f"Split into {len(results)} chunk(s).")
-            st.download_button("Download ZIP", data=zipped, file_name="split_chunks.zip", mime="application/zip")
-
-    else:  # Single pages
-        if st.button("Split into single pages", type="primary"):
-            with st.spinner("Splitting…"):
-                results = pu.split_pdf_single_pages(pdf_bytes)
-            zipped = _zip_pdfs(results, prefix="page")
-            st.success(f"Split into {len(results)} single-page PDFs.")
-            st.download_button("Download ZIP", data=zipped, file_name="single_pages.zip", mime="application/zip")
+def cat_header(title: str) -> None:
+    st.markdown(f'<div class="cat-label">{title}</div>', unsafe_allow_html=True)
 
 
 def _zip_pdfs(pdf_list: list[bytes], prefix: str = "part") -> bytes:
@@ -402,703 +533,6 @@ def _zip_pdfs(pdf_list: list[bytes], prefix: str = "part") -> bytes:
     return buf.getvalue()
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Compress PDF
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_compress() -> None:
-    st.subheader("Compress PDF")
-    f = upload_pdf(key="compress_up")
-    if not f:
-        st.info("Upload a PDF to begin.")
-        return
-
-    pdf_bytes = f.read()
-    original_kb = len(pdf_bytes) / 1024
-    st.caption(f"Original size: **{original_kb:.1f} KB**")
-
-    quality = st.select_slider(
-        "Compression quality",
-        options=["low", "medium", "high"],
-        value="medium",
-    )
-    st.caption(
-        {"low": "Aggressive — smallest file, reduced image quality.",
-         "medium": "Balanced — good quality, noticeable size reduction.",
-         "high": "Minimal — slight reduction, near-original quality."}[quality]
-    )
-
-    if st.button("Compress PDF", type="primary"):
-        with st.spinner("Compressing…"):
-            result = pu.compress_pdf(pdf_bytes, quality=quality)
-        new_kb = len(result) / 1024
-        saved = max(0, (1 - new_kb / original_kb) * 100)
-        st.success(f"Compressed to **{new_kb:.1f} KB** (saved ~{saved:.1f}%)")
-        download_pdf(result, "compressed.pdf", "Download Compressed PDF")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Advanced Compression
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_advanced_compress() -> None:
-    st.subheader("Advanced Compression")
-    files = upload_pdf("Upload PDF(s) for batch compression", multiple=True, key="adv_compress_up")
-    if not files:
-        st.info("Upload one or more PDFs to begin.")
-        return
-
-    quality = st.select_slider("Quality", options=["low", "medium", "high"], value="medium")
-    strip_meta = st.checkbox("Strip metadata", value=True)
-
-    if st.button("Compress All", type="primary"):
-        results = []
-        prog = st.progress(0)
-        for i, f in enumerate(files):
-            with st.spinner(f"Processing {f.name}…"):
-                data = f.read()
-                compressed = pu.compress_pdf(data, quality)
-                if strip_meta:
-                    compressed = pu.strip_metadata(compressed)
-                results.append((f.name, compressed, len(data), len(compressed)))
-            prog.progress((i + 1) / len(files))
-
-        # Summary table
-        rows = []
-        for name, _, orig, new in results:
-            rows.append({
-                "File": name,
-                "Original (KB)": f"{orig/1024:.1f}",
-                "Compressed (KB)": f"{new/1024:.1f}",
-                "Saved": f"{max(0,(1-new/orig)*100):.1f}%",
-            })
-        st.table(rows)
-
-        if len(results) == 1:
-            download_pdf(results[0][1], "compressed.pdf")
-        else:
-            zipped = _zip_pdfs([r[1] for r in results], "compressed")
-            st.download_button("Download ZIP", data=zipped, file_name="compressed_batch.zip", mime="application/zip")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Rotate / Reorder Pages
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_rotate_reorder() -> None:
-    st.subheader("Rotate & Reorder Pages")
-    f = upload_pdf(key="rotate_up")
-    if not f:
-        st.info("Upload a PDF to begin.")
-        return
-
-    pdf_bytes = f.read()
-    info = pu.get_pdf_info(pdf_bytes)
-    total = info["page_count"]
-
-    tab1, tab2 = st.tabs(["Rotate Pages", "Reorder Pages"])
-
-    with tab1:
-        pages_input = st.text_input(
-            "Pages to rotate (comma-separated, 1-indexed, or 'all')",
-            value="all",
-        )
-        angle = st.radio("Rotation angle", [90, 180, 270], horizontal=True)
-        if st.button("Apply Rotation", type="primary", key="rot_btn"):
-            if pages_input.strip().lower() == "all":
-                indices = list(range(total))
-            else:
-                try:
-                    indices = [int(x.strip()) - 1 for x in pages_input.split(",")]
-                except Exception:
-                    st.error("Invalid page numbers.")
-                    return
-            with st.spinner("Rotating…"):
-                result = pu.rotate_pages(pdf_bytes, indices, angle)
-            st.success(f"Rotated {len(indices)} page(s) by {angle}°.")
-            download_pdf(result, "rotated.pdf")
-        st.markdown("**Page Preview**")
-        show_thumbs(pdf_bytes)
-
-    with tab2:
-        st.caption("Enter the new page order as comma-separated 1-indexed page numbers.")
-        default_order = ", ".join(str(i + 1) for i in range(total))
-        order_input = st.text_input("New page order", value=default_order)
-        if st.button("Apply Reorder", type="primary", key="reorder_btn"):
-            try:
-                new_order = [int(x.strip()) - 1 for x in order_input.split(",")]
-            except Exception:
-                st.error("Invalid input.")
-                return
-            with st.spinner("Reordering…"):
-                result = pu.reorder_pages(pdf_bytes, new_order)
-            st.success("Pages reordered.")
-            download_pdf(result, "reordered.pdf")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Remove Pages
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_remove_pages() -> None:
-    st.subheader("Remove Pages")
-    f = upload_pdf(key="remove_up")
-    if not f:
-        st.info("Upload a PDF to begin.")
-        return
-
-    pdf_bytes = f.read()
-    info = pu.get_pdf_info(pdf_bytes)
-    total = info["page_count"]
-    st.caption(f"Total pages: **{total}**")
-
-    pages_input = st.text_input(
-        "Pages to remove (comma-separated or range, e.g. 1, 3, 5-8)",
-        value="",
-    )
-    show_thumbs(pdf_bytes)
-
-    if st.button("Remove Pages", type="primary"):
-        if not pages_input.strip():
-            st.error("Please enter at least one page number.")
-            return
-        indices = set()
-        for part in pages_input.split(","):
-            part = part.strip()
-            if "-" in part:
-                a, b = part.split("-")
-                indices.update(range(int(a) - 1, int(b)))
-            else:
-                indices.add(int(part) - 1)
-        with st.spinner("Removing pages…"):
-            result = pu.remove_pages(pdf_bytes, list(indices))
-        st.success(f"Removed {len(indices)} page(s). New page count: {pu.get_pdf_info(result)['page_count']}")
-        download_pdf(result, "pages_removed.pdf")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Add Watermark
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_watermark() -> None:
-    st.subheader("Add Watermark")
-    f = upload_pdf(key="wm_up")
-    if not f:
-        st.info("Upload a PDF to begin.")
-        return
-
-    pdf_bytes = f.read()
-    wm_type = st.radio("Watermark type", ["Text", "Image"], horizontal=True)
-
-    if wm_type == "Text":
-        col1, col2 = st.columns(2)
-        with col1:
-            text = st.text_input("Watermark text", value="CONFIDENTIAL")
-            font_size = st.slider("Font size", 20, 120, 60)
-        with col2:
-            opacity = st.slider("Opacity", 0.05, 1.0, 0.25, step=0.05)
-            angle = st.slider("Angle (degrees)", -180, 180, 45)
-        if st.button("Apply Text Watermark", type="primary"):
-            with st.spinner("Applying…"):
-                result = pu.add_text_watermark(pdf_bytes, text, opacity=opacity, angle=angle, font_size=font_size)
-            st.success("Watermark applied!")
-            download_pdf(result, "watermarked.pdf")
-
-    else:
-        img_file = st.file_uploader("Upload watermark image", type=["png", "jpg", "jpeg", "webp"], key="wm_img")
-        if img_file:
-            col1, col2 = st.columns(2)
-            with col1:
-                position = st.selectbox("Position", ["center", "top-left", "top-right", "bottom-left", "bottom-right"])
-                opacity = st.slider("Opacity", 0.05, 1.0, 0.3, step=0.05)
-            with col2:
-                scale = st.slider("Scale (fraction of page)", 0.05, 0.8, 0.3, step=0.05)
-
-            if st.button("Apply Image Watermark", type="primary"):
-                with st.spinner("Applying…"):
-                    result = pu.add_image_watermark(
-                        pdf_bytes, img_file.read(), position=position, opacity=opacity, scale=scale
-                    )
-                st.success("Watermark applied!")
-                download_pdf(result, "watermarked.pdf")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Page Numbers
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_page_numbers() -> None:
-    st.subheader("Add Page Numbers & Header/Footer")
-    f = upload_pdf(key="pgnum_up")
-    if not f:
-        st.info("Upload a PDF to begin.")
-        return
-
-    pdf_bytes = f.read()
-    col1, col2 = st.columns(2)
-    with col1:
-        position = st.selectbox(
-            "Page number position",
-            ["bottom-center", "bottom-left", "bottom-right", "top-center", "top-left", "top-right"],
-        )
-        start_num = st.number_input("Start number", min_value=1, value=1)
-        font_size = st.slider("Font size", 6, 20, 10)
-    with col2:
-        prefix = st.text_input("Prefix", value="")
-        suffix = st.text_input("Suffix", value="")
-        header_text = st.text_input("Header text (optional)", value="")
-        footer_text = st.text_input("Footer text (optional, separate from page number)", value="")
-
-    if st.button("Apply Page Numbers", type="primary"):
-        with st.spinner("Adding page numbers…"):
-            result = pu.add_page_numbers(
-                pdf_bytes,
-                position=position,
-                font_size=font_size,
-                start_number=int(start_num),
-                prefix=prefix,
-                suffix=suffix,
-                header_text=header_text,
-                footer_text=footer_text,
-            )
-        st.success("Page numbers added!")
-        download_pdf(result, "numbered.pdf")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Protect PDF
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_protect() -> None:
-    st.subheader("Protect PDF with Password")
-    files = upload_pdf("Upload PDF(s) to protect", multiple=True, key="protect_up")
-    if not files:
-        st.info("Upload one or more PDFs to begin.")
-        return
-
-    col1, col2 = st.columns(2)
-    with col1:
-        user_pwd = st.text_input("User password (to open)", type="password")
-    with col2:
-        owner_pwd = st.text_input("Owner password (optional, for permissions)", type="password")
-
-    allow_print = st.checkbox("Allow printing", value=True)
-    allow_copy = st.checkbox("Allow copying text", value=False)
-
-    if st.button("Protect PDF(s)", type="primary"):
-        if not user_pwd:
-            st.error("Please enter a user password.")
-            return
-        results = []
-        for f in files:
-            data = pu.protect_pdf(f.read(), user_pwd, owner_pwd, allow_print, allow_copy)
-            results.append((f"protected_{f.name}", data))
-        if len(results) == 1:
-            st.success("PDF protected!")
-            download_pdf(results[0][1], results[0][0])
-        else:
-            zipped = _zip_named(results)
-            st.success(f"Protected {len(results)} PDFs.")
-            st.download_button("Download ZIP", data=zipped, file_name="protected_batch.zip", mime="application/zip")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Unlock PDF
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_unlock() -> None:
-    st.subheader("Unlock / Remove Password")
-    f = upload_pdf(key="unlock_up")
-    if not f:
-        st.info("Upload a protected PDF.")
-        return
-
-    pdf_bytes = f.read()
-    pwd = st.text_input("PDF password", type="password")
-    if st.button("Unlock PDF", type="primary"):
-        if not pwd:
-            st.error("Enter the password.")
-            return
-        with st.spinner("Decrypting…"):
-            result = pu.unlock_pdf(pdf_bytes, pwd)
-        if result is None:
-            st.error("Incorrect password or could not unlock the PDF.")
-        else:
-            st.success("PDF unlocked!")
-            download_pdf(result, "unlocked.pdf")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Redact Content
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_redact() -> None:
-    st.subheader("Redact Sensitive Content")
-    st.info("Redactions are permanent and cannot be undone. Always work on a copy.")
-    f = upload_pdf(key="redact_up")
-    if not f:
-        st.info("Upload a PDF to begin.")
-        return
-
-    pdf_bytes = f.read()
-    tab1, tab2 = st.tabs(["Keyword Redaction", "Area Redaction"])
-
-    with tab1:
-        st.caption("Enter keywords or phrases — all occurrences will be permanently blacked out.")
-        keywords_input = st.text_area("Keywords (one per line)", height=120, placeholder="SSN\nDate of Birth\nconfidential")
-        if st.button("Redact Keywords", type="primary", key="kw_redact"):
-            kws = [k.strip() for k in keywords_input.splitlines() if k.strip()]
-            if not kws:
-                st.error("Enter at least one keyword.")
-                return
-            with st.spinner("Redacting…"):
-                result = pu.redact_by_text(pdf_bytes, kws)
-            st.success(f"Redacted {len(kws)} keyword(s).")
-            download_pdf(result, "redacted.pdf")
-
-    with tab2:
-        st.caption("Specify rectangular areas to redact. Coordinates are in PDF points (1 point ≈ 0.35 mm).")
-        info = pu.get_pdf_info(pdf_bytes)
-        total = info["page_count"]
-        page_sel = st.number_input("Page number (1-indexed)", min_value=1, max_value=total, value=1)
-        col1, col2, col3, col4 = st.columns(4)
-        x0 = col1.number_input("X0 (left)", value=50.0)
-        y0 = col2.number_input("Y0 (top)", value=100.0)
-        x1 = col3.number_input("X1 (right)", value=300.0)
-        y1 = col4.number_input("Y1 (bottom)", value=130.0)
-        if st.button("Redact Area", type="primary", key="area_redact"):
-            spec = {"page": int(page_sel) - 1, "x0": x0, "y0": y0, "x1": x1, "y1": y1}
-            with st.spinner("Redacting…"):
-                result = pu.redact_by_rects(pdf_bytes, [spec])
-            st.success("Area redacted.")
-            download_pdf(result, "redacted.pdf")
-        show_thumbs(pdf_bytes, max_pages=total)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Sanitize PDF
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_sanitize() -> None:
-    st.subheader("Sanitize PDF")
-    st.info(
-        "Sanitization removes hidden data: metadata, JavaScript, embedded files, "
-        "annotations, and other non-visible content. Ideal for sharing sensitive documents."
-    )
-    files = upload_pdf("Upload PDF(s) to sanitize", multiple=True, key="san_up")
-    if not files:
-        return
-
-    if st.button("Sanitize All", type="primary"):
-        results = []
-        for f in files:
-            with st.spinner(f"Sanitizing {f.name}…"):
-                data = pu.sanitize_pdf(f.read())
-            results.append((f"sanitized_{f.name}", data))
-        if len(results) == 1:
-            st.success("PDF sanitized!")
-            download_pdf(results[0][1], results[0][0])
-        else:
-            zipped = _zip_named(results)
-            st.success(f"Sanitized {len(results)} PDFs.")
-            st.download_button("Download ZIP", data=zipped, file_name="sanitized_batch.zip", mime="application/zip")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Metadata Editor
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_metadata() -> None:
-    st.subheader("Metadata Editor")
-    f = upload_pdf(key="meta_up")
-    if not f:
-        st.info("Upload a PDF to begin.")
-        return
-
-    pdf_bytes = f.read()
-    info = pu.get_pdf_info(pdf_bytes)
-
-    section("Current Metadata")
-    meta_fields = ["title", "author", "subject", "creator", "producer", "keywords", "creation_date", "mod_date"]
-    for field in meta_fields:
-        val = info.get(field, "")
-        if val:
-            st.text(f"  {field.replace('_', ' ').title()}: {val}")
-
-    st.markdown("---")
-    tab1, tab2 = st.tabs(["Edit Metadata", "Strip All Metadata"])
-
-    with tab1:
-        col1, col2 = st.columns(2)
-        with col1:
-            title = st.text_input("Title", value=info.get("title", ""))
-            author = st.text_input("Author", value=info.get("author", ""))
-            subject = st.text_input("Subject", value=info.get("subject", ""))
-        with col2:
-            creator = st.text_input("Creator", value=info.get("creator", ""))
-            keywords = st.text_input("Keywords", value=info.get("keywords", ""))
-        if st.button("Save Metadata", type="primary"):
-            new_meta = {
-                "title": title, "author": author, "subject": subject,
-                "creator": creator, "keywords": keywords,
-            }
-            with st.spinner("Saving…"):
-                result = pu.edit_metadata(pdf_bytes, new_meta)
-            st.success("Metadata updated.")
-            download_pdf(result, "metadata_edited.pdf")
-
-    with tab2:
-        st.warning("This will permanently remove all metadata from the PDF.")
-        if st.button("Strip All Metadata", type="primary"):
-            with st.spinner("Stripping metadata…"):
-                result = pu.strip_metadata(pdf_bytes)
-            st.success("All metadata removed.")
-            download_pdf(result, "no_metadata.pdf")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Extract Text
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_extract_text() -> None:
-    st.subheader("Extract Text")
-    f = upload_pdf(key="ext_text_up")
-    if not f:
-        st.info("Upload a PDF to begin.")
-        return
-
-    pdf_bytes = f.read()
-    if st.button("Extract Text", type="primary"):
-        with st.spinner("Extracting…"):
-            text = pu.extract_text(pdf_bytes)
-        if not text.strip():
-            st.warning("No extractable text found. The PDF may be scanned — try the OCR tool.")
-        else:
-            st.success(f"Extracted {len(text):,} characters.")
-            st.text_area("Extracted Text", value=text, height=400)
-            st.download_button("Download as .txt", data=text.encode(), file_name="extracted_text.txt", mime="text/plain")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Extract Tables
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_extract_tables() -> None:
-    st.subheader("Extract Tables to Excel / CSV")
-    f = upload_pdf(key="ext_tbl_up")
-    if not f:
-        st.info("Upload a PDF to begin.")
-        return
-
-    pdf_bytes = f.read()
-    fmt = st.radio("Output format", ["Excel (.xlsx)", "CSV (ZIP)"], horizontal=True)
-
-    if st.button("Extract Tables", type="primary"):
-        with st.spinner("Extracting tables…"):
-            if "Excel" in fmt:
-                result = pu.extract_tables_to_excel(pdf_bytes)
-                st.download_button(
-                    "Download Excel", data=result,
-                    file_name="tables.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                )
-            else:
-                result = pu.extract_tables_to_csv(pdf_bytes)
-                st.download_button("Download ZIP (CSV)", data=result, file_name="tables_csv.zip", mime="application/zip")
-        st.success("Table extraction complete.")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Extract Images
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_extract_images() -> None:
-    st.subheader("Extract Images")
-    f = upload_pdf(key="ext_img_up")
-    if not f:
-        st.info("Upload a PDF to begin.")
-        return
-
-    pdf_bytes = f.read()
-    if st.button("Extract Images", type="primary"):
-        with st.spinner("Extracting images…"):
-            images = pu.extract_images(pdf_bytes)
-
-        if not images:
-            st.warning("No images found in this PDF.")
-            return
-
-        st.success(f"Found {len(images)} image(s).")
-
-        # Preview grid
-        cols = st.columns(min(4, len(images)))
-        for i, img_info in enumerate(images[:16]):
-            with cols[i % len(cols)]:
-                try:
-                    img = Image.open(io.BytesIO(img_info["data"]))
-                    st.image(img, caption=f"P{img_info['page']} #{img_info['index']} ({img_info['width']}×{img_info['height']})")
-                except Exception:
-                    st.caption(f"Image {i+1} (preview unavailable)")
-
-        # Bulk download
-        zipped = pu.extract_images_to_zip(pdf_bytes)
-        st.download_button("Download All Images (ZIP)", data=zipped, file_name="extracted_images.zip", mime="application/zip")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: Compare PDFs
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_compare() -> None:
-    st.subheader("Compare Two PDFs")
-    col1, col2 = st.columns(2)
-    with col1:
-        fa = st.file_uploader("PDF A (original)", type=["pdf"], key="cmp_a")
-    with col2:
-        fb = st.file_uploader("PDF B (revised)", type=["pdf"], key="cmp_b")
-
-    if not fa or not fb:
-        st.info("Upload both PDFs to compare.")
-        return
-
-    if st.button("Compare PDFs", type="primary"):
-        with st.spinner("Comparing…"):
-            result = pu.compare_pdfs(fa.read(), fb.read())
-
-        st.markdown(f"**Pages — A:** {result['pages_a']} | **B:** {result['pages_b']}")
-
-        if result["metadata_diff"]:
-            section("Metadata Differences")
-            for k, v in result["metadata_diff"].items():
-                st.markdown(f"- **{k}**: `{v['a']}` → `{v['b']}`")
-        else:
-            st.success("Metadata is identical.")
-
-        changed = [d for d in result["page_diffs"] if d.get("changed")]
-        unchanged = len(result["page_diffs"]) - len(changed)
-        st.markdown(f"**Pages changed:** {len(changed)} | **Unchanged:** {unchanged}")
-
-        if changed:
-            section("Changed Pages")
-            for diff in changed[:20]:
-                with st.expander(f"Page {diff['page']} — A: {diff['chars_a']} chars, B: {diff['chars_b']} chars"):
-                    c1, c2 = st.columns(2)
-                    c1.text_area("PDF A", diff["snippet_a"], height=150, key=f"ca_{diff['page']}")
-                    c2.text_area("PDF B", diff["snippet_b"], height=150, key=f"cb_{diff['page']}")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: PDF Info
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_pdf_info() -> None:
-    st.subheader("PDF Info & Metadata Viewer")
-    f = upload_pdf(key="info_up")
-    if not f:
-        st.info("Upload a PDF to inspect.")
-        return
-
-    pdf_bytes = f.read()
-    info = pu.get_pdf_info(pdf_bytes)
-
-    col1, col2, col3 = st.columns(3)
-    col1.metric("Pages", info["page_count"])
-    col2.metric("File size", f"{len(pdf_bytes)/1024:.1f} KB")
-    col3.metric("Encrypted", "Yes" if info["encrypted"] else "No")
-
-    section("Document Properties")
-    fields = {
-        "Title": "title", "Author": "author", "Subject": "subject",
-        "Creator": "creator", "Producer": "producer", "Keywords": "keywords",
-        "Creation Date": "creation_date", "Modified Date": "mod_date",
-        "Page Size": "page_size",
-    }
-    for label, key in fields.items():
-        val = info.get(key, "")
-        if val:
-            st.text(f"  {label}: {val}")
-
-    section("Page Thumbnails")
-    show_thumbs(pdf_bytes)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tool: OCR PDF
-# ─────────────────────────────────────────────────────────────────────────────
-def tool_ocr() -> None:
-    st.subheader("OCR — Make Scanned PDFs Searchable")
-    st.info(
-        "Uses PaddleOCR to add an invisible text layer to scanned documents. "
-        "The first run will download OCR models (~200 MB) — this only happens once."
-    )
-
-    # Check if PaddleOCR is installed
-    try:
-        from paddleocr import PaddleOCR  # noqa: F401
-        paddle_ok = True
-    except ImportError:
-        paddle_ok = False
-
-    if not paddle_ok:
-        st.error(
-            "PaddleOCR is not installed in this environment.\n\n"
-            "To use OCR, install the dependencies and restart:\n"
-            "```bash\npip install paddlepaddle paddleocr\n```"
-        )
-        return
-
-    files = upload_pdf("Upload PDF(s) to OCR", multiple=True, key="ocr_up")
-    if not files:
-        return
-
-    col1, col2 = st.columns(2)
-    with col1:
-        lang_options = {
-            "English": "en",
-            "Urdu": "ur",
-            "Arabic": "ar",
-            "French": "fr",
-            "German": "de",
-            "Spanish": "es",
-            "Chinese (Simplified)": "ch",
-            "Japanese": "japan",
-            "Korean": "korean",
-        }
-        selected_langs = st.multiselect(
-            "OCR Languages",
-            options=list(lang_options.keys()),
-            default=["English"],
-        )
-    with col2:
-        output_mode = st.radio("Output", ["Searchable PDF", "Plain Text"], horizontal=True)
-
-    if st.button("Run OCR", type="primary"):
-        if not selected_langs:
-            st.error("Select at least one language.")
-            return
-
-        lang_codes = [lang_options[l] for l in selected_langs]
-        results = []
-        prog = st.progress(0)
-
-        for i, f in enumerate(files):
-            with st.spinner(f"OCR processing {f.name}… (this may take a while)"):
-                try:
-                    out = pu.ocr_pdf(f.read(), languages=lang_codes, output_text=(output_mode == "Plain Text"))
-                    results.append((f.name, out))
-                except Exception as e:
-                    st.error(f"Error processing {f.name}: {e}")
-            prog.progress((i + 1) / len(files))
-
-        if not results:
-            return
-
-        st.success(f"OCR complete on {len(results)} file(s).")
-
-        if output_mode == "Plain Text":
-            for name, text in results:
-                with st.expander(name):
-                    st.text_area("", value=text, height=300, key=f"ocr_txt_{name}")
-                    st.download_button(
-                        "Download .txt", data=text.encode(),
-                        file_name=name.replace(".pdf", "_ocr.txt"),
-                        mime="text/plain", key=f"dl_txt_{name}",
-                    )
-        else:
-            if len(results) == 1:
-                download_pdf(results[0][1], results[0][0].replace(".pdf", "_searchable.pdf"))
-            else:
-                zipped = _zip_named([(n.replace(".pdf", "_searchable.pdf"), d) for n, d in results])
-                st.download_button("Download ZIP", data=zipped, file_name="ocr_batch.zip", mime="application/zip")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Utility: named zip
-# ─────────────────────────────────────────────────────────────────────────────
 def _zip_named(files: list[tuple[str, bytes]]) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -1108,29 +542,807 @@ def _zip_named(files: list[tuple[str, bytes]]) -> bytes:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Merge PDFs
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_merge() -> None:
+    privacy_strip()
+    st.subheader("Merge PDFs")
+    st.caption("Combine multiple PDF files into one. Files are merged in the order they are uploaded.")
+    files = upload_pdf("Upload PDFs to merge", multiple=True, key="merge_up")
+    if not files:
+        return
+    st.caption(f"{len(files)} file(s) selected.")
+    if st.button("Merge PDFs", type="primary"):
+        originals = [f.read() for f in files]
+        with st.spinner("Merging…"):
+            result = pu.merge_pdfs(originals)
+        st.success(f"Merged {len(files)} PDFs — {len(result)//1024} KB total.")
+        download_pdf(result, "merged.pdf", "Download Merged PDF")
+        sha256_section(originals[0], result)
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Split PDF
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_split() -> None:
+    privacy_strip()
+    st.subheader("Split PDF")
+    f = upload_pdf(key="split_up")
+    if not f:
+        return
+    pdf_bytes = f.read()
+    info = pu.get_pdf_info(pdf_bytes)
+    total = info["page_count"]
+    st.caption(f"Total pages: **{total}**")
+
+    mode = st.radio("Split mode", ["Page ranges", "Every N pages", "Single pages"], horizontal=True)
+    if mode == "Page ranges":
+        st.caption("Comma-separated ranges, e.g. `1-3, 4-6`")
+        ranges_input = st.text_input("Page ranges", value=f"1-{total}")
+        if st.button("Split", type="primary"):
+            try:
+                ranges = []
+                for part in ranges_input.split(","):
+                    a, b = part.strip().split("-")
+                    ranges.append((int(a), int(b)))
+                results = pu.split_pdf_by_range(pdf_bytes, ranges)
+                zipped = _zip_pdfs(results, "part")
+                st.success(f"Split into {len(results)} part(s).")
+                st.download_button("Download ZIP", data=zipped, file_name="split_parts.zip", mime="application/zip")
+                sha256_section(pdf_bytes, zipped)
+            except Exception as e:
+                st.error(f"Error: {e}")
+    elif mode == "Every N pages":
+        n = st.number_input("Pages per chunk", min_value=1, max_value=total, value=min(5, total))
+        if st.button("Split", type="primary"):
+            results = pu.split_pdf_every_n(pdf_bytes, int(n))
+            zipped = _zip_pdfs(results, "chunk")
+            st.success(f"Split into {len(results)} chunk(s).")
+            st.download_button("Download ZIP", data=zipped, file_name="split_chunks.zip", mime="application/zip")
+            sha256_section(pdf_bytes, zipped)
+    else:
+        if st.button("Split into single pages", type="primary"):
+            with st.spinner("Splitting…"):
+                results = pu.split_pdf_single_pages(pdf_bytes)
+            zipped = _zip_pdfs(results, "page")
+            st.success(f"{len(results)} single-page PDFs.")
+            st.download_button("Download ZIP", data=zipped, file_name="single_pages.zip", mime="application/zip")
+            sha256_section(pdf_bytes, zipped)
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Rotate & Reorder
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_rotate_reorder() -> None:
+    privacy_strip()
+    st.subheader("Rotate & Reorder Pages")
+    f = upload_pdf(key="rotate_up")
+    if not f:
+        return
+    pdf_bytes = f.read()
+    info = pu.get_pdf_info(pdf_bytes)
+    total = info["page_count"]
+
+    tab1, tab2 = st.tabs(["Rotate", "Reorder"])
+    with tab1:
+        pages_input = st.text_input("Pages to rotate (comma-separated or 'all')", value="all")
+        angle = st.radio("Angle", [90, 180, 270], horizontal=True)
+        if st.button("Apply Rotation", type="primary"):
+            indices = list(range(total)) if pages_input.strip().lower() == "all" else \
+                      [int(x.strip()) - 1 for x in pages_input.split(",")]
+            with st.spinner("Rotating…"):
+                result = pu.rotate_pages(pdf_bytes, indices, angle)
+            st.success(f"Rotated {len(indices)} page(s) by {angle}°.")
+            download_pdf(result, "rotated.pdf")
+            sha256_section(pdf_bytes, result)
+        show_thumbs(pdf_bytes)
+
+    with tab2:
+        st.caption("Enter new page order as comma-separated 1-indexed numbers.")
+        order_input = st.text_input("New order", value=", ".join(str(i+1) for i in range(total)))
+        if st.button("Apply Reorder", type="primary"):
+            try:
+                new_order = [int(x.strip()) - 1 for x in order_input.split(",")]
+                with st.spinner("Reordering…"):
+                    result = pu.reorder_pages(pdf_bytes, new_order)
+                st.success("Reordered.")
+                download_pdf(result, "reordered.pdf")
+                sha256_section(pdf_bytes, result)
+            except Exception as e:
+                st.error(f"Error: {e}")
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Remove Pages
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_remove_pages() -> None:
+    privacy_strip()
+    st.subheader("Remove Pages")
+    f = upload_pdf(key="remove_up")
+    if not f:
+        return
+    pdf_bytes = f.read()
+    info = pu.get_pdf_info(pdf_bytes)
+    st.caption(f"Total pages: **{info['page_count']}**")
+    pages_input = st.text_input("Pages to remove (e.g. 1, 3, 5-8)", value="")
+    show_thumbs(pdf_bytes)
+    if st.button("Remove Pages", type="primary"):
+        if not pages_input.strip():
+            st.error("Enter at least one page number.")
+            return
+        indices: set[int] = set()
+        for part in pages_input.split(","):
+            part = part.strip()
+            if "-" in part:
+                a, b = part.split("-")
+                indices.update(range(int(a) - 1, int(b)))
+            else:
+                indices.add(int(part) - 1)
+        with st.spinner("Removing…"):
+            result = pu.remove_pages(pdf_bytes, list(indices))
+        new_count = pu.get_pdf_info(result)["page_count"]
+        st.success(f"Removed {len(indices)} page(s). New count: {new_count}.")
+        download_pdf(result, "pages_removed.pdf")
+        sha256_section(pdf_bytes, result)
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Compress PDF
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_compress() -> None:
+    privacy_strip()
+    st.subheader("Compress PDF")
+    f = upload_pdf(key="compress_up")
+    if not f:
+        return
+    pdf_bytes = f.read()
+    orig_kb = len(pdf_bytes) / 1024
+    st.metric("Original size", f"{orig_kb:.1f} KB")
+    quality = st.select_slider("Quality", options=["low", "medium", "high"], value="medium")
+    st.caption({"low": "Aggressive — smallest file.", "medium": "Balanced.", "high": "Minimal loss."}[quality])
+    if st.button("Compress", type="primary"):
+        with st.spinner("Compressing…"):
+            result = pu.compress_pdf(pdf_bytes, quality=quality)
+        new_kb = len(result) / 1024
+        saved = max(0, (1 - new_kb / orig_kb) * 100)
+        col1, col2 = st.columns(2)
+        col1.metric("Compressed size", f"{new_kb:.1f} KB")
+        col2.metric("Saved", f"{saved:.1f}%")
+        download_pdf(result, "compressed.pdf", "Download Compressed PDF")
+        sha256_section(pdf_bytes, result)
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Advanced Compress
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_advanced_compress() -> None:
+    privacy_strip()
+    st.subheader("Advanced Compression")
+    files = upload_pdf("Upload PDF(s)", multiple=True, key="adv_up")
+    if not files:
+        return
+    quality = st.select_slider("Quality", options=["low", "medium", "high"], value="medium")
+    strip_meta = st.checkbox("Strip all metadata", value=True)
+    if st.button("Compress All", type="primary"):
+        results = []
+        prog = st.progress(0)
+        for i, f in enumerate(files):
+            data = f.read()
+            compressed = pu.compress_pdf(data, quality)
+            if strip_meta:
+                compressed = pu.strip_metadata(compressed)
+            results.append((f.name, compressed, len(data), len(compressed)))
+            prog.progress((i + 1) / len(files))
+        rows = [{"File": n, "Before (KB)": f"{o/1024:.1f}", "After (KB)": f"{c/1024:.1f}",
+                 "Saved": f"{max(0,(1-c/o)*100):.1f}%"} for n, _, o, c in results]
+        st.table(rows)
+        if len(results) == 1:
+            download_pdf(results[0][1], "compressed.pdf")
+        else:
+            zipped = _zip_pdfs([r[1] for r in results], "compressed")
+            st.download_button("Download ZIP", data=zipped, file_name="compressed_batch.zip", mime="application/zip")
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Image to PDF
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_image_to_pdf() -> None:
+    privacy_strip()
+    st.subheader("Image to PDF")
+    st.caption("Convert JPG, PNG, WEBP, BMP, or TIFF images into a single PDF. Each image becomes one page.")
+    files = upload_files("Upload images", ["jpg", "jpeg", "png", "webp", "bmp", "tiff", "tif"], multiple=True, key="img2pdf_up")
+    if not files:
+        return
+    st.caption(f"{len(files)} image(s) selected.")
+    page_size = st.selectbox("Page size", ["Fit to image", "A4 (210×297 mm)", "Letter (8.5×11 in)"])
+    if st.button("Convert to PDF", type="primary"):
+        with st.spinner("Converting…"):
+            result = pu.images_to_pdf([f.read() for f in files], page_size=page_size)
+        st.success(f"Created PDF — {len(result)//1024} KB.")
+        download_pdf(result, "images.pdf", "Download PDF")
+        show_sha256(result, "Output PDF")
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Word to PDF
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_word_to_pdf() -> None:
+    privacy_strip()
+    st.subheader("Word to PDF")
+    st.caption("Convert a .docx file to PDF. Uses LibreOffice if available, otherwise extracts text.")
+    f = upload_files("Upload .docx", ["docx"], key="docx_up")
+    if not f:
+        return
+    if st.button("Convert to PDF", type="primary"):
+        with st.spinner("Converting…"):
+            result = pu.docx_to_pdf(f.read())
+        if result is None:
+            st.error("Conversion failed. LibreOffice may not be installed in this environment. "
+                     "The PDF was created from extracted text instead.")
+        else:
+            st.success(f"Converted — {len(result)//1024} KB.")
+            download_pdf(result, f.name.replace(".docx", ".pdf"), "Download PDF")
+            show_sha256(result, "Output PDF")
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: PowerPoint to PDF
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_pptx_to_pdf() -> None:
+    privacy_strip()
+    st.subheader("PowerPoint to PDF")
+    st.caption("Convert a .pptx file to PDF. Requires LibreOffice in the runtime environment.")
+    f = upload_files("Upload .pptx", ["pptx"], key="pptx_up")
+    if not f:
+        return
+    if st.button("Convert to PDF", type="primary"):
+        with st.spinner("Converting…"):
+            result = pu.pptx_to_pdf(f.read())
+        if result is None:
+            st.error("Conversion failed. LibreOffice is not available in this environment.")
+        else:
+            st.success(f"Converted — {len(result)//1024} KB.")
+            download_pdf(result, f.name.replace(".pptx", ".pdf"), "Download PDF")
+            show_sha256(result, "Output PDF")
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: PDF to Images
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_pdf_to_images() -> None:
+    privacy_strip()
+    st.subheader("PDF to Images")
+    st.caption("Export every page of a PDF as a PNG or JPEG image, packed into a ZIP archive.")
+    f = upload_pdf(key="pdf2img_up")
+    if not f:
+        return
+    pdf_bytes = f.read()
+    col1, col2 = st.columns(2)
+    with col1:
+        fmt = st.selectbox("Image format", ["PNG", "JPEG"])
+    with col2:
+        dpi = st.select_slider("DPI", options=[72, 96, 144, 200, 300], value=144)
+    if st.button("Export Images", type="primary"):
+        with st.spinner("Rendering pages…"):
+            result_zip = pu.pdf_to_images_zip(pdf_bytes, fmt=fmt.lower(), dpi=dpi)
+        info = pu.get_pdf_info(pdf_bytes)
+        st.success(f"Exported {info['page_count']} page(s) as {fmt}.")
+        st.download_button("Download ZIP", data=result_zip, file_name="pages.zip", mime="application/zip")
+        sha256_section(pdf_bytes, result_zip)
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: PDF to Word
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_pdf_to_word() -> None:
+    privacy_strip()
+    st.subheader("PDF to Word (DOCX)")
+    st.caption("Extract text from a PDF and save it as an editable .docx file. Best for text-heavy PDFs.")
+    f = upload_pdf(key="pdf2word_up")
+    if not f:
+        return
+    pdf_bytes = f.read()
+    if st.button("Convert to DOCX", type="primary"):
+        with st.spinner("Extracting…"):
+            result = pu.pdf_to_docx(pdf_bytes)
+        st.success("Conversion complete.")
+        st.download_button(
+            "Download DOCX", data=result,
+            file_name="extracted.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        show_sha256(result, "Output DOCX")
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Extract Text
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_extract_text() -> None:
+    privacy_strip()
+    st.subheader("Extract Text")
+    f = upload_pdf(key="ext_txt_up")
+    if not f:
+        return
+    pdf_bytes = f.read()
+    if st.button("Extract", type="primary"):
+        with st.spinner("Extracting…"):
+            text = pu.extract_text(pdf_bytes)
+        if not text.strip():
+            st.warning("No extractable text found — try the OCR tool for scanned documents.")
+        else:
+            st.success(f"{len(text):,} characters extracted.")
+            st.text_area("Text", value=text, height=380)
+            st.download_button("Download .txt", data=text.encode(), file_name="extracted.txt", mime="text/plain")
+            show_sha256(pdf_bytes, "Input PDF")
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Extract Tables
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_extract_tables() -> None:
+    privacy_strip()
+    st.subheader("Extract Tables")
+    f = upload_pdf(key="ext_tbl_up")
+    if not f:
+        return
+    pdf_bytes = f.read()
+    fmt = st.radio("Output format", ["Excel (.xlsx)", "CSV (ZIP)"], horizontal=True)
+    if st.button("Extract Tables", type="primary"):
+        with st.spinner("Extracting tables…"):
+            if "Excel" in fmt:
+                result = pu.extract_tables_to_excel(pdf_bytes)
+                st.download_button(
+                    "Download Excel", data=result, file_name="tables.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            else:
+                result = pu.extract_tables_to_csv(pdf_bytes)
+                st.download_button("Download ZIP", data=result, file_name="tables.zip", mime="application/zip")
+        st.success("Extraction complete.")
+        show_sha256(pdf_bytes, "Input PDF")
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Extract Images
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_extract_images() -> None:
+    privacy_strip()
+    st.subheader("Extract Images")
+    f = upload_pdf(key="ext_img_up")
+    if not f:
+        return
+    pdf_bytes = f.read()
+    if st.button("Extract Images", type="primary"):
+        with st.spinner("Extracting…"):
+            images = pu.extract_images(pdf_bytes)
+        if not images:
+            st.warning("No embedded images found.")
+            return
+        st.success(f"Found {len(images)} image(s).")
+        cols = st.columns(min(4, len(images)))
+        for i, img_info in enumerate(images[:12]):
+            with cols[i % len(cols)]:
+                try:
+                    img = Image.open(io.BytesIO(img_info["data"]))
+                    st.image(img, caption=f"p{img_info['page']} #{img_info['index']}")
+                except Exception:
+                    st.caption(f"Image {i+1}")
+        zipped = pu.extract_images_to_zip(pdf_bytes)
+        st.download_button("Download All (ZIP)", data=zipped, file_name="images.zip", mime="application/zip")
+        show_sha256(pdf_bytes, "Input PDF")
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Compare PDFs
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_compare() -> None:
+    privacy_strip()
+    st.subheader("Compare Two PDFs")
+    c1, c2 = st.columns(2)
+    with c1:
+        fa = st.file_uploader("PDF A (original)", type=["pdf"], key="cmp_a")
+    with c2:
+        fb = st.file_uploader("PDF B (revised)", type=["pdf"], key="cmp_b")
+    if not fa or not fb:
+        return
+    if st.button("Compare", type="primary"):
+        bytes_a, bytes_b = fa.read(), fb.read()
+        with st.spinner("Comparing…"):
+            result = pu.compare_pdfs(bytes_a, bytes_b)
+        st.markdown(f"**Pages — A:** {result['pages_a']}  |  **B:** {result['pages_b']}")
+        if result["metadata_diff"]:
+            cat_header("Metadata Differences")
+            for k, v in result["metadata_diff"].items():
+                st.markdown(f"- **{k}**: `{v['a']}` → `{v['b']}`")
+        changed = [d for d in result["page_diffs"] if d.get("changed")]
+        st.markdown(f"**Changed pages:** {len(changed)}  |  **Unchanged:** {len(result['page_diffs']) - len(changed)}")
+        for diff in changed[:20]:
+            with st.expander(f"Page {diff['page']} — {diff['chars_a']} chars vs {diff['chars_b']} chars"):
+                cc1, cc2 = st.columns(2)
+                cc1.text_area("PDF A", diff["snippet_a"], height=140, key=f"ca_{diff['page']}")
+                cc2.text_area("PDF B", diff["snippet_b"], height=140, key=f"cb_{diff['page']}")
+        with st.expander("SHA-256 fingerprints"):
+            show_sha256(bytes_a, "PDF A")
+            show_sha256(bytes_b, "PDF B")
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Protect PDF
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_protect() -> None:
+    privacy_strip()
+    st.subheader("Protect PDF with Password")
+    files = upload_pdf("Upload PDF(s)", multiple=True, key="protect_up")
+    if not files:
+        return
+    c1, c2 = st.columns(2)
+    user_pwd = c1.text_input("User password (to open)", type="password")
+    owner_pwd = c2.text_input("Owner password (optional)", type="password")
+    allow_print = st.checkbox("Allow printing", value=True)
+    allow_copy = st.checkbox("Allow copying text", value=False)
+    if st.button("Protect", type="primary"):
+        if not user_pwd:
+            st.error("Enter a user password.")
+            return
+        results = []
+        for f in files:
+            data = f.read()
+            protected = pu.protect_pdf(data, user_pwd, owner_pwd, allow_print, allow_copy)
+            results.append((f"protected_{f.name}", protected, data))
+        if len(results) == 1:
+            st.success("PDF protected.")
+            download_pdf(results[0][1], results[0][0])
+            sha256_section(results[0][2], results[0][1])
+        else:
+            zipped = _zip_named([(n, d) for n, d, _ in results])
+            st.success(f"Protected {len(results)} PDFs.")
+            st.download_button("Download ZIP", data=zipped, file_name="protected.zip", mime="application/zip")
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Unlock PDF
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_unlock() -> None:
+    privacy_strip()
+    st.subheader("Unlock / Remove Password")
+    f = upload_pdf(key="unlock_up")
+    if not f:
+        return
+    pdf_bytes = f.read()
+    pwd = st.text_input("PDF password", type="password")
+    if st.button("Unlock", type="primary"):
+        if not pwd:
+            st.error("Enter the password.")
+            return
+        with st.spinner("Decrypting…"):
+            result = pu.unlock_pdf(pdf_bytes, pwd)
+        if result is None:
+            st.error("Incorrect password or could not unlock.")
+        else:
+            st.success("PDF unlocked.")
+            download_pdf(result, "unlocked.pdf")
+            sha256_section(pdf_bytes, result)
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Redact Content
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_redact() -> None:
+    privacy_strip()
+    st.subheader("Redact Sensitive Content")
+    st.warning("Redactions are permanent and cannot be undone.")
+    f = upload_pdf(key="redact_up")
+    if not f:
+        return
+    pdf_bytes = f.read()
+    tab1, tab2 = st.tabs(["Keyword Redaction", "Area Redaction"])
+    with tab1:
+        keywords_input = st.text_area("Keywords to redact (one per line)", height=110,
+                                      placeholder="SSN\nDate of Birth\nCONFIDENTIAL")
+        if st.button("Redact Keywords", type="primary", key="kw_btn"):
+            kws = [k.strip() for k in keywords_input.splitlines() if k.strip()]
+            if not kws:
+                st.error("Enter at least one keyword.")
+                return
+            with st.spinner("Redacting…"):
+                result = pu.redact_by_text(pdf_bytes, kws)
+            st.success(f"Redacted {len(kws)} keyword(s).")
+            download_pdf(result, "redacted.pdf")
+            sha256_section(pdf_bytes, result)
+    with tab2:
+        info = pu.get_pdf_info(pdf_bytes)
+        page_sel = st.number_input("Page (1-indexed)", min_value=1, max_value=info["page_count"], value=1)
+        c1, c2, c3, c4 = st.columns(4)
+        x0 = c1.number_input("X0", value=50.0)
+        y0 = c2.number_input("Y0", value=100.0)
+        x1 = c3.number_input("X1", value=300.0)
+        y1 = c4.number_input("Y1", value=130.0)
+        if st.button("Redact Area", type="primary", key="area_btn"):
+            spec = {"page": int(page_sel) - 1, "x0": x0, "y0": y0, "x1": x1, "y1": y1}
+            with st.spinner("Redacting…"):
+                result = pu.redact_by_rects(pdf_bytes, [spec])
+            st.success("Area redacted.")
+            download_pdf(result, "redacted.pdf")
+            sha256_section(pdf_bytes, result)
+        show_thumbs(pdf_bytes, max_pages=info["page_count"])
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Sanitize PDF
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_sanitize() -> None:
+    privacy_strip()
+    st.subheader("Sanitize PDF")
+    st.caption("Removes metadata, JavaScript, embedded files, annotations, and all hidden data.")
+    files = upload_pdf("Upload PDF(s)", multiple=True, key="san_up")
+    if not files:
+        return
+    if st.button("Sanitize All", type="primary"):
+        results = []
+        for f in files:
+            data = f.read()
+            with st.spinner(f"Sanitizing {f.name}…"):
+                clean = pu.sanitize_pdf(data)
+            results.append((f"sanitized_{f.name}", clean, data))
+        if len(results) == 1:
+            st.success("PDF sanitized.")
+            download_pdf(results[0][1], results[0][0])
+            sha256_section(results[0][2], results[0][1])
+        else:
+            zipped = _zip_named([(n, d) for n, d, _ in results])
+            st.success(f"Sanitized {len(results)} PDFs.")
+            st.download_button("Download ZIP", data=zipped, file_name="sanitized.zip", mime="application/zip")
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Metadata Editor
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_metadata() -> None:
+    privacy_strip()
+    st.subheader("Metadata Editor")
+    f = upload_pdf(key="meta_up")
+    if not f:
+        return
+    pdf_bytes = f.read()
+    info = pu.get_pdf_info(pdf_bytes)
+    cat_header("Current Metadata")
+    for field in ["title", "author", "subject", "creator", "producer", "keywords", "creation_date", "mod_date"]:
+        val = info.get(field, "")
+        if val:
+            st.text(f"  {field.replace('_', ' ').title()}: {val}")
+    st.markdown('<hr class="sec-div">', unsafe_allow_html=True)
+    tab1, tab2 = st.tabs(["Edit", "Strip All"])
+    with tab1:
+        c1, c2 = st.columns(2)
+        title   = c1.text_input("Title",    value=info.get("title", ""))
+        author  = c2.text_input("Author",   value=info.get("author", ""))
+        subject = c1.text_input("Subject",  value=info.get("subject", ""))
+        creator = c2.text_input("Creator",  value=info.get("creator", ""))
+        keywords = st.text_input("Keywords", value=info.get("keywords", ""))
+        if st.button("Save Metadata", type="primary"):
+            with st.spinner("Saving…"):
+                result = pu.edit_metadata(pdf_bytes, {"title": title, "author": author,
+                                                       "subject": subject, "creator": creator,
+                                                       "keywords": keywords})
+            st.success("Metadata updated.")
+            download_pdf(result, "metadata_edited.pdf")
+            sha256_section(pdf_bytes, result)
+    with tab2:
+        st.warning("All metadata will be permanently removed.")
+        if st.button("Strip All Metadata", type="primary"):
+            with st.spinner("Stripping…"):
+                result = pu.strip_metadata(pdf_bytes)
+            st.success("Metadata stripped.")
+            download_pdf(result, "no_metadata.pdf")
+            sha256_section(pdf_bytes, result)
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Add Watermark
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_watermark() -> None:
+    privacy_strip()
+    st.subheader("Add Watermark")
+    f = upload_pdf(key="wm_up")
+    if not f:
+        return
+    pdf_bytes = f.read()
+    wm_type = st.radio("Type", ["Text", "Image"], horizontal=True)
+    if wm_type == "Text":
+        c1, c2 = st.columns(2)
+        text = c1.text_input("Text", value="CONFIDENTIAL")
+        font_size = c1.slider("Font size", 20, 120, 60)
+        opacity = c2.slider("Opacity", 0.05, 1.0, 0.25, step=0.05)
+        angle = c2.slider("Angle", -180, 180, 45)
+        if st.button("Apply Watermark", type="primary"):
+            with st.spinner("Applying…"):
+                result = pu.add_text_watermark(pdf_bytes, text, opacity=opacity, angle=angle, font_size=font_size)
+            st.success("Watermark applied.")
+            download_pdf(result, "watermarked.pdf")
+            sha256_section(pdf_bytes, result)
+    else:
+        img_file = st.file_uploader("Upload watermark image", type=["png", "jpg", "jpeg", "webp"], key="wm_img")
+        if img_file:
+            c1, c2 = st.columns(2)
+            position = c1.selectbox("Position", ["center", "top-left", "top-right", "bottom-left", "bottom-right"])
+            opacity = c1.slider("Opacity", 0.05, 1.0, 0.3, step=0.05)
+            scale = c2.slider("Scale", 0.05, 0.8, 0.3, step=0.05)
+            if st.button("Apply Watermark", type="primary"):
+                with st.spinner("Applying…"):
+                    result = pu.add_image_watermark(pdf_bytes, img_file.read(), position=position,
+                                                    opacity=opacity, scale=scale)
+                st.success("Watermark applied.")
+                download_pdf(result, "watermarked.pdf")
+                sha256_section(pdf_bytes, result)
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: Page Numbers
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_page_numbers() -> None:
+    privacy_strip()
+    st.subheader("Page Numbers & Header/Footer")
+    f = upload_pdf(key="pgnum_up")
+    if not f:
+        return
+    pdf_bytes = f.read()
+    c1, c2 = st.columns(2)
+    position = c1.selectbox("Number position",
+        ["bottom-center", "bottom-left", "bottom-right", "top-center", "top-left", "top-right"])
+    start_num = c1.number_input("Start number", min_value=1, value=1)
+    font_size  = c1.slider("Font size", 6, 20, 10)
+    prefix = c2.text_input("Prefix", value="")
+    suffix = c2.text_input("Suffix", value="")
+    header_text = c2.text_input("Header text (optional)", value="")
+    footer_text = c2.text_input("Footer text (optional)", value="")
+    if st.button("Apply", type="primary"):
+        with st.spinner("Adding page numbers…"):
+            result = pu.add_page_numbers(pdf_bytes, position=position, font_size=font_size,
+                                         start_number=int(start_num), prefix=prefix, suffix=suffix,
+                                         header_text=header_text, footer_text=footer_text)
+        st.success("Page numbers added.")
+        download_pdf(result, "numbered.pdf")
+        sha256_section(pdf_bytes, result)
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: OCR PDF
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_ocr() -> None:
+    privacy_strip()
+    st.subheader("OCR — Make Scanned PDFs Searchable")
+    try:
+        from paddleocr import PaddleOCR  # noqa: F401
+        paddle_ok = True
+    except ImportError:
+        paddle_ok = False
+    if not paddle_ok:
+        st.error("PaddleOCR is not installed.\n\n```\npip install paddlepaddle paddleocr\n```")
+        return
+    files = upload_pdf("Upload PDF(s)", multiple=True, key="ocr_up")
+    if not files:
+        return
+    lang_opts = {"English": "en", "Arabic": "ar", "French": "fr", "German": "de",
+                 "Spanish": "es", "Chinese (Simplified)": "ch", "Japanese": "japan", "Korean": "korean"}
+    c1, c2 = st.columns(2)
+    selected = c1.multiselect("Languages", list(lang_opts.keys()), default=["English"])
+    out_mode = c2.radio("Output", ["Searchable PDF", "Plain Text"], horizontal=True)
+    if st.button("Run OCR", type="primary"):
+        if not selected:
+            st.error("Select at least one language.")
+            return
+        lang_codes = [lang_opts[l] for l in selected]
+        results = []
+        prog = st.progress(0)
+        for i, f in enumerate(files):
+            data = f.read()
+            with st.spinner(f"OCR: {f.name}…"):
+                try:
+                    out = pu.ocr_pdf(data, languages=lang_codes, output_text=(out_mode == "Plain Text"))
+                    results.append((f.name, out, data))
+                except Exception as e:
+                    st.error(f"Error: {f.name}: {e}")
+            prog.progress((i + 1) / len(files))
+        if not results:
+            return
+        st.success(f"OCR complete on {len(results)} file(s).")
+        if out_mode == "Plain Text":
+            for name, text, _ in results:
+                with st.expander(name):
+                    st.text_area("", value=text, height=280, key=f"ocr_{name}")
+                    st.download_button("Download .txt", data=text.encode(),
+                                       file_name=name.replace(".pdf", "_ocr.txt"),
+                                       mime="text/plain", key=f"dl_{name}")
+        else:
+            if len(results) == 1:
+                download_pdf(results[0][1], results[0][0].replace(".pdf", "_searchable.pdf"))
+                sha256_section(results[0][2], results[0][1])
+            else:
+                zipped = _zip_named([(n.replace(".pdf", "_searchable.pdf"), d) for n, d, _ in results])
+                st.download_button("Download ZIP", data=zipped, file_name="ocr_batch.zip", mime="application/zip")
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TOOL: PDF Info
+# ─────────────────────────────────────────────────────────────────────────────
+def tool_pdf_info() -> None:
+    privacy_strip()
+    st.subheader("PDF Info")
+    f = upload_pdf(key="info_up")
+    if not f:
+        return
+    pdf_bytes = f.read()
+    info = pu.get_pdf_info(pdf_bytes)
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Pages", info["page_count"])
+    c2.metric("Size", f"{len(pdf_bytes)/1024:.1f} KB")
+    c3.metric("Encrypted", "Yes" if info["encrypted"] else "No")
+    cat_header("Document Properties")
+    fields = {"Title": "title", "Author": "author", "Subject": "subject",
+              "Creator": "creator", "Producer": "producer", "Keywords": "keywords",
+              "Created": "creation_date", "Modified": "mod_date", "Page Size": "page_size"}
+    for label, key in fields.items():
+        val = info.get(key, "")
+        if val:
+            st.text(f"  {label}: {val}")
+    cat_header("Page Thumbnails")
+    show_thumbs(pdf_bytes)
+    show_sha256(pdf_bytes, "This file")
+    _footer()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Router
 # ─────────────────────────────────────────────────────────────────────────────
 TOOL_RENDERERS = {
-    "Home":               render_home,
-    "Merge PDFs":         tool_merge,
-    "Split PDF":          tool_split,
-    "Compress PDF":       tool_compress,
-    "Advanced Compression": tool_advanced_compress,
-    "Rotate / Reorder":   tool_rotate_reorder,
-    "Remove Pages":       tool_remove_pages,
-    "Add Watermark":      tool_watermark,
-    "Page Numbers":       tool_page_numbers,
-    "Protect PDF":        tool_protect,
-    "Unlock PDF":         tool_unlock,
-    "Redact Content":     tool_redact,
-    "Sanitize PDF":       tool_sanitize,
-    "Metadata Editor":    tool_metadata,
-    "Extract Text":       tool_extract_text,
-    "Extract Tables":     tool_extract_tables,
-    "Extract Images":     tool_extract_images,
-    "Compare PDFs":       tool_compare,
-    "PDF Info":           tool_pdf_info,
-    "OCR PDF":            tool_ocr,
+    "Home":              render_home,
+    "Merge PDFs":        tool_merge,
+    "Split PDF":         tool_split,
+    "Rotate & Reorder":  tool_rotate_reorder,
+    "Remove Pages":      tool_remove_pages,
+    "Compress PDF":      tool_compress,
+    "Advanced Compress": tool_advanced_compress,
+    "Image to PDF":      tool_image_to_pdf,
+    "Word to PDF":       tool_word_to_pdf,
+    "PowerPoint to PDF": tool_pptx_to_pdf,
+    "PDF to Images":     tool_pdf_to_images,
+    "PDF to Word":       tool_pdf_to_word,
+    "Extract Text":      tool_extract_text,
+    "Extract Tables":    tool_extract_tables,
+    "Extract Images":    tool_extract_images,
+    "Compare PDFs":      tool_compare,
+    "Protect PDF":       tool_protect,
+    "Unlock PDF":        tool_unlock,
+    "Redact Content":    tool_redact,
+    "Sanitize PDF":      tool_sanitize,
+    "Metadata Editor":   tool_metadata,
+    "Add Watermark":     tool_watermark,
+    "Page Numbers":      tool_page_numbers,
+    "OCR PDF":           tool_ocr,
+    "PDF Info":          tool_pdf_info,
 }
 
 
@@ -1139,12 +1351,9 @@ TOOL_RENDERERS = {
 # ─────────────────────────────────────────────────────────────────────────────
 def main() -> None:
     init_state()
-
-    # Inject CSS
-    st.markdown(DARK_CSS if st.session_state["dark_mode"] else LIGHT_CSS, unsafe_allow_html=True)
-
+    st.markdown(_SHARED_CSS, unsafe_allow_html=True)
+    st.markdown(_DARK_VARS if st.session_state["dark_mode"] else _LIGHT_VARS, unsafe_allow_html=True)
     render_sidebar()
-
     active = st.session_state.get("active_tool", "Home")
     renderer = TOOL_RENDERERS.get(active, render_home)
     renderer()

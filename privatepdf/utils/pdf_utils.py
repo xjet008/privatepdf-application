@@ -733,3 +733,243 @@ def extract_text(pdf_bytes: bytes) -> str:
             pages_text.append(f"--- Page {i + 1} ---\n{t.strip()}")
     doc.close()
     return "\n\n".join(pages_text)
+
+
+# ---------------------------------------------------------------------------
+# 20. Images → PDF
+# ---------------------------------------------------------------------------
+
+def images_to_pdf(image_bytes_list: list[bytes], page_size: str = "Fit to image") -> bytes:
+    """
+    Convert a list of image byte-strings (JPEG, PNG, WEBP, BMP, TIFF) into a
+    single PDF.  Each image becomes one page.
+
+    page_size options:
+        "Fit to image"          – page sized exactly to the image (72 dpi pt scale)
+        "A4 (210×297 mm)"       – 595 × 842 pt, image scaled to fit
+        "Letter (8.5×11 in)"    – 612 × 792 pt, image scaled to fit
+    """
+    PAGE_SIZES = {
+        "A4 (210×297 mm)":   (595, 842),
+        "Letter (8.5×11 in)":(612, 792),
+    }
+    doc = fitz.open()
+    for img_data in image_bytes_list:
+        # Normalise to JPEG/PNG via Pillow so fitz can always read it
+        pil_img = Image.open(io.BytesIO(img_data)).convert("RGB")
+        out_buf = io.BytesIO()
+        pil_img.save(out_buf, format="JPEG", quality=92, optimize=True)
+        img_bytes_norm = out_buf.getvalue()
+
+        iw, ih = pil_img.size  # pixels
+
+        if page_size in PAGE_SIZES:
+            pw, ph = PAGE_SIZES[page_size]
+            # Scale to fit, preserving aspect ratio
+            scale = min(pw / iw, ph / ih)
+            draw_w, draw_h = iw * scale, ih * scale
+            x0 = (pw - draw_w) / 2
+            y0 = (ph - draw_h) / 2
+        else:  # Fit to image – treat 1 px = 1 pt
+            pw, ph = float(iw), float(ih)
+            x0, y0, draw_w, draw_h = 0.0, 0.0, float(iw), float(ih)
+
+        page = doc.new_page(width=pw, height=ph)
+        rect = fitz.Rect(x0, y0, x0 + draw_w, y0 + draw_h)
+        page.insert_image(rect, stream=img_bytes_norm)
+
+    buf = doc.tobytes(garbage=4, deflate=True)
+    doc.close()
+    return buf
+
+
+# ---------------------------------------------------------------------------
+# 21. DOCX → PDF  (LibreOffice with text-only fallback)
+# ---------------------------------------------------------------------------
+
+def docx_to_pdf(docx_bytes: bytes) -> bytes | None:
+    """
+    Convert a .docx file to PDF.
+    Tries LibreOffice first, then falls back to a basic text-extraction PDF.
+    Returns None only if both paths fail completely.
+    """
+    import shutil
+
+    # ── LibreOffice path ──────────────────────────────────────────────────
+    libreoffice = shutil.which("libreoffice") or shutil.which("soffice")
+    if libreoffice:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            docx_path = os.path.join(tmpdir, "input.docx")
+            with open(docx_path, "wb") as fh:
+                fh.write(docx_bytes)
+            import subprocess
+            try:
+                subprocess.run(
+                    [libreoffice, "--headless", "--convert-to", "pdf",
+                     "--outdir", tmpdir, docx_path],
+                    check=True, timeout=60,
+                    capture_output=True,
+                )
+                pdf_path = docx_path.replace(".docx", ".pdf")
+                if os.path.exists(pdf_path):
+                    with open(pdf_path, "rb") as fh:
+                        return fh.read()
+            except Exception:
+                pass  # fall through to text fallback
+
+    # ── Text-extraction fallback ──────────────────────────────────────────
+    try:
+        from docx import Document as DocxDocument
+        doc_obj = DocxDocument(io.BytesIO(docx_bytes))
+        paragraphs = [p.text for p in doc_obj.paragraphs if p.text.strip()]
+        text = "\n\n".join(paragraphs)
+
+        fitz_doc = fitz.open()
+        page = fitz_doc.new_page(width=595, height=842)
+        margin = 50
+        tf = page.insert_textbox(
+            fitz.Rect(margin, margin, 595 - margin, 842 - margin),
+            text,
+            fontsize=11,
+            fontname="helv",
+            color=(0, 0, 0),
+        )
+        # If text overflows, add more pages
+        if tf < 0:
+            remaining = text[-tf:]
+            extra = fitz_doc.new_page(width=595, height=842)
+            extra.insert_textbox(
+                fitz.Rect(margin, margin, 595 - margin, 842 - margin),
+                remaining, fontsize=11, fontname="helv", color=(0, 0, 0),
+            )
+        buf = fitz_doc.tobytes(garbage=4, deflate=True)
+        fitz_doc.close()
+        return buf
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# 22. PPTX → PDF  (LibreOffice)
+# ---------------------------------------------------------------------------
+
+def pptx_to_pdf(pptx_bytes: bytes) -> bytes | None:
+    """Convert a .pptx file to PDF using LibreOffice. Returns None if unavailable."""
+    import shutil, subprocess
+
+    libreoffice = shutil.which("libreoffice") or shutil.which("soffice")
+    if not libreoffice:
+        # Minimal text-only fallback via python-pptx
+        try:
+            from pptx import Presentation
+            from pptx.util import Pt
+            prs = Presentation(io.BytesIO(pptx_bytes))
+            fitz_doc = fitz.open()
+            for slide in prs.slides:
+                texts = []
+                for shape in slide.shapes:
+                    if shape.has_text_frame:
+                        for para in shape.text_frame.paragraphs:
+                            t = para.text.strip()
+                            if t:
+                                texts.append(t)
+                page = fitz_doc.new_page(width=720, height=540)
+                margin = 40
+                page.insert_textbox(
+                    fitz.Rect(margin, margin, 720 - margin, 540 - margin),
+                    "\n".join(texts),
+                    fontsize=14, fontname="helv", color=(0, 0, 0),
+                )
+            buf = fitz_doc.tobytes(garbage=4, deflate=True)
+            fitz_doc.close()
+            return buf
+        except Exception:
+            return None
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        pptx_path = os.path.join(tmpdir, "input.pptx")
+        with open(pptx_path, "wb") as fh:
+            fh.write(pptx_bytes)
+        try:
+            subprocess.run(
+                [libreoffice, "--headless", "--convert-to", "pdf",
+                 "--outdir", tmpdir, pptx_path],
+                check=True, timeout=90, capture_output=True,
+            )
+            pdf_path = pptx_path.replace(".pptx", ".pdf")
+            if os.path.exists(pdf_path):
+                with open(pdf_path, "rb") as fh:
+                    return fh.read()
+        except Exception:
+            return None
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 23. PDF → Images ZIP
+# ---------------------------------------------------------------------------
+
+def pdf_to_images_zip(pdf_bytes: bytes, fmt: str = "png", dpi: int = 144) -> bytes:
+    """
+    Render every PDF page as an image and return them packed in a ZIP.
+    fmt: 'png' or 'jpeg'
+    dpi: render resolution
+    """
+    doc = _bytes_to_pdf(pdf_bytes)
+    mat = fitz.Matrix(dpi / 72, dpi / 72)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for i, page in enumerate(doc):
+            pix = page.get_pixmap(matrix=mat, alpha=(fmt == "png"))
+            img_bytes = pix.tobytes(fmt)
+            ext = "jpg" if fmt == "jpeg" else "png"
+            zf.writestr(f"page_{i+1:04d}.{ext}", img_bytes)
+    doc.close()
+    return buf.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# 24. PDF → DOCX  (text extraction)
+# ---------------------------------------------------------------------------
+
+def pdf_to_docx(pdf_bytes: bytes) -> bytes:
+    """
+    Extract text from a PDF and write it into a .docx file.
+    Each PDF page becomes a distinct section separated by a page break.
+    """
+    from docx import Document as DocxDocument
+    from docx.shared import Pt, Inches
+    from docx.oxml.ns import qn
+    from docx.oxml import OxmlElement
+
+    doc_obj = DocxDocument()
+    # Set reasonable margins
+    for section in doc_obj.sections:
+        section.top_margin = Inches(1)
+        section.bottom_margin = Inches(1)
+        section.left_margin = Inches(1.2)
+        section.right_margin = Inches(1.2)
+
+    fitz_doc = _bytes_to_pdf(pdf_bytes)
+    for i, page in enumerate(fitz_doc):
+        if i > 0:
+            # Add page break between PDF pages
+            para = doc_obj.add_paragraph()
+            run = para.add_run()
+            br = OxmlElement("w:br")
+            br.set(qn("w:type"), "page")
+            run._r.append(br)
+
+        text = page.get_text("text").strip()
+        if text:
+            para = doc_obj.add_paragraph(f"— Page {i+1} —")
+            para.runs[0].bold = True
+            para.runs[0].font.size = Pt(10)
+            doc_obj.add_paragraph(text)
+        else:
+            doc_obj.add_paragraph(f"[Page {i+1}: no text content]")
+
+    fitz_doc.close()
+    buf = io.BytesIO()
+    doc_obj.save(buf)
+    return buf.getvalue()
