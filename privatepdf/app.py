@@ -20,253 +20,342 @@ sys.path.insert(0, os.path.dirname(__file__))
 import utils.pdf_utils as pu
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Page config
+# Page config  (must be first Streamlit call)
 # ─────────────────────────────────────────────────────────────────────────────
 st.set_page_config(
     page_title="OfflinePDF",
-    page_icon="shield",
-    layout="wide",
+    page_icon="🔒",
+    layout="centered",
     initial_sidebar_state="expanded",
 )
 
 # ─────────────────────────────────────────────────────────────────────────────
-# CSS — day / night themes
+# Session-state init  — must happen before any widget reads
 # ─────────────────────────────────────────────────────────────────────────────
-_SHARED_CSS = """
+def _init_state() -> None:
+    if "active_tool" not in st.session_state:
+        st.session_state["active_tool"] = "Home"
+    if "dark_mode" not in st.session_state:
+        st.session_state["dark_mode"] = False
+
+
+_init_state()
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Theme  — resolved BEFORE any HTML is injected
+# ─────────────────────────────────────────────────────────────────────────────
+_IS_DARK = st.session_state["dark_mode"]
+
+if _IS_DARK:
+    _ACCENT         = "#38bdf8"
+    _ACCENT_DARK    = "#0ea5e9"
+    _ACCENT_GLOW    = "rgba(56,189,248,.18)"
+    _TEXT           = "#f1f5f9"
+    _MUTED          = "#94a3b8"
+    _BORDER         = "#1e293b"
+    _CARD           = "#0f172a"
+    _PAGE_BG        = "#020617"
+    _SIDEBAR_BG     = "#080f1f"
+    _BADGE_BG       = "#0c1a2e"
+    _BADGE_BORDER   = "#1e3a5f"
+    _SHA_BG         = "#0f172a"
+    _SHA_TEXT       = "#94a3b8"
+else:
+    _ACCENT         = "#0ea5e9"
+    _ACCENT_DARK    = "#0284c7"
+    _ACCENT_GLOW    = "rgba(14,165,233,.15)"
+    _TEXT           = "#0f172a"
+    _MUTED          = "#64748b"
+    _BORDER         = "#e2e8f0"
+    _CARD           = "#ffffff"
+    _PAGE_BG        = "#f8fafc"
+    _SIDEBAR_BG     = "#ffffff"
+    _BADGE_BG       = "#f0f9ff"
+    _BADGE_BORDER   = "#bae6fd"
+    _SHA_BG         = "#f1f5f9"
+    _SHA_TEXT       = "#334155"
+
+_CSS = f"""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
-/* ── Reset & base ─────────────────────────────────────────────────────────── */
-*, *::before, *::after { box-sizing: border-box; }
-html, body, .stApp { font-family: 'Inter', system-ui, sans-serif !important; }
-#MainMenu, footer, header { visibility: hidden; }
+/* ── Base ─────────────────────────────────────────────────────────────────── */
+*, *::before, *::after {{ box-sizing: border-box; }}
+html, body, .stApp {{
+    font-family: 'Inter', system-ui, sans-serif !important;
+    background: {_PAGE_BG} !important;
+    color: {_TEXT} !important;
+}}
+#MainMenu, footer, header {{ visibility: hidden; }}
 
-/* ── Sidebar chrome ───────────────────────────────────────────────────────── */
-[data-testid="stSidebar"] { border-right: 1px solid var(--border); }
-[data-testid="stSidebar"] > div:first-child { padding-top: 1rem; }
-section[data-testid="stSidebar"] .stButton > button {
+/* ── Sidebar ──────────────────────────────────────────────────────────────── */
+[data-testid="stSidebar"] {{
+    background: {_SIDEBAR_BG} !important;
+    border-right: 1px solid {_BORDER};
+}}
+[data-testid="stSidebar"] > div:first-child {{ padding-top: 0.75rem; }}
+
+section[data-testid="stSidebar"] .stButton > button {{
     text-align: left !important;
     justify-content: flex-start !important;
-    font-size: 0.82rem !important;
-    padding: 0.38rem 0.85rem !important;
-    border-radius: 7px !important;
+    font-size: 0.8rem !important;
+    padding: 0.32rem 0.75rem !important;
+    border-radius: 6px !important;
     border: none !important;
     font-weight: 500 !important;
-}
-section[data-testid="stSidebar"] .stButton > button[kind="primary"] {
-    background: var(--accent) !important;
-    color: #fff !important;
-}
-section[data-testid="stSidebar"] .stButton > button[kind="secondary"] {
+    transition: background 0.15s !important;
     background: transparent !important;
-    color: var(--text) !important;
-}
-section[data-testid="stSidebar"] .stButton > button:hover {
-    background: var(--accent-hover) !important;
+    color: {_TEXT} !important;
+    width: 100% !important;
+    margin: 0 !important;
+}}
+section[data-testid="stSidebar"] .stButton > button.nav-active,
+section[data-testid="stSidebar"] .stButton > button[kind="primary"] {{
+    background: {_ACCENT} !important;
     color: #fff !important;
-}
+}}
+section[data-testid="stSidebar"] .stButton > button:hover {{
+    background: {_ACCENT_DARK} !important;
+    color: #fff !important;
+}}
+
+/* Tighten sidebar toggle spacing */
+section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] > div {{
+    gap: 0 !important;
+}}
 
 /* ── Main content ─────────────────────────────────────────────────────────── */
-.block-container { padding: 1.5rem 2rem 3rem !important; max-width: 960px; }
-
-/* ── Tool cards (home grid) ───────────────────────────────────────────────── */
-.tool-card {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 1rem 1rem 0.85rem;
-    cursor: pointer;
-    transition: box-shadow .18s, transform .15s, border-color .18s;
-}
-.tool-card:hover {
-    border-color: var(--accent);
-    box-shadow: 0 4px 20px var(--accent-glow);
-    transform: translateY(-2px);
-}
-.tool-card .tc-icon { font-size: 1.45rem; line-height: 1; margin-bottom: 0.45rem; }
-.tool-card .tc-name { font-size: 0.82rem; font-weight: 600; color: var(--text); margin: 0 0 0.15rem; }
-.tool-card .tc-desc { font-size: 0.72rem; color: var(--muted); margin: 0; line-height: 1.45; }
-
-/* ── Category label ───────────────────────────────────────────────────────── */
-.cat-label {
-    font-size: 0.62rem;
-    font-weight: 700;
-    letter-spacing: .11em;
-    text-transform: uppercase;
-    color: var(--accent);
-    margin: 1.75rem 0 0.65rem;
-    padding-bottom: 0.35rem;
-    border-bottom: 1.5px solid var(--border);
-}
-
-/* ── Privacy badge ────────────────────────────────────────────────────────── */
-.privacy-strip {
-    display: flex;
-    align-items: center;
-    gap: 1.2rem;
-    flex-wrap: wrap;
-    background: var(--badge-bg);
-    border: 1px solid var(--badge-border);
-    border-radius: 10px;
-    padding: 0.6rem 1rem;
-    font-size: 0.76rem;
-    font-weight: 500;
-    color: var(--accent);
-    margin-bottom: 1.5rem;
-}
-.privacy-strip span { display: flex; align-items: center; gap: 0.3rem; }
-
-/* ── SHA badge ────────────────────────────────────────────────────────────── */
-.sha-badge {
-    font-family: 'Courier New', monospace;
-    font-size: 0.7rem;
-    background: var(--sha-bg);
-    color: var(--sha-text);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 0.45rem 0.7rem;
-    word-break: break-all;
-    line-height: 1.6;
-    margin-top: 0.5rem;
-}
+.block-container {{
+    padding: 1.5rem 1.75rem 2.5rem !important;
+    max-width: 860px !important;
+}}
 
 /* ── Hero ─────────────────────────────────────────────────────────────────── */
-.hero-title {
-    font-size: 2rem;
+.hero-title {{
+    font-size: 1.8rem;
     font-weight: 800;
     letter-spacing: -0.02em;
-    color: var(--text);
-    margin: 0 0 0.2rem;
+    color: {_TEXT};
+    margin: 0 0 0.15rem;
     line-height: 1.15;
-}
-.hero-sub {
-    font-size: 0.92rem;
-    color: var(--muted);
-    margin: 0 0 1.2rem;
-}
+}}
+.hero-sub {{
+    font-size: 0.88rem;
+    color: {_MUTED};
+    margin: 0 0 1rem;
+}}
 
-/* ── Buttons ──────────────────────────────────────────────────────────────── */
-.stButton > button[kind="primary"] {
-    background: var(--accent) !important;
-    color: #fff !important;
-    border: none !important;
-    border-radius: 8px !important;
-    font-weight: 600 !important;
-    padding: 0.45rem 1.3rem !important;
-    transition: background .15s !important;
-}
-.stButton > button[kind="primary"]:hover { background: var(--accent-dark) !important; }
+/* ── Category label ───────────────────────────────────────────────────────── */
+.cat-label {{
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: {_ACCENT};
+    margin: 1.4rem 0 0.5rem;
+    padding-bottom: 0.3rem;
+    border-bottom: 1.5px solid {_BORDER};
+}}
 
-/* ── File uploader ────────────────────────────────────────────────────────── */
-[data-testid="stFileUploader"] {
-    border: 2px dashed var(--border) !important;
-    border-radius: 10px !important;
-    background: var(--card) !important;
-    transition: border-color .18s;
-}
-[data-testid="stFileUploader"]:focus-within { border-color: var(--accent) !important; }
+/* ── Tool card grid ───────────────────────────────────────────────────────── */
+.tool-grid {{
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.55rem;
+    margin-bottom: 0.25rem;
+}}
+@media (max-width: 700px) {{
+    .tool-grid {{ grid-template-columns: repeat(2, 1fr); }}
+}}
+.tool-card {{
+    background: {_CARD};
+    border: 1px solid {_BORDER};
+    border-radius: 10px;
+    padding: 0.75rem 0.85rem;
+    cursor: pointer;
+    transition: box-shadow .15s, transform .12s, border-color .15s;
+    display: flex;
+    flex-direction: column;
+    height: 82px;
+    justify-content: flex-start;
+    text-decoration: none;
+}}
+.tool-card:hover {{
+    border-color: {_ACCENT};
+    box-shadow: 0 3px 14px {_ACCENT_GLOW};
+    transform: translateY(-2px);
+}}
+.tc-name {{
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: {_TEXT};
+    margin: 0 0 0.2rem;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}}
+.tc-desc {{
+    font-size: 0.67rem;
+    color: {_MUTED};
+    margin: 0;
+    line-height: 1.4;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}}
 
-/* ── Thumb grid ───────────────────────────────────────────────────────────── */
-.thumb-grid { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.65rem; }
-.thumb-item {
-    display: flex; flex-direction: column; align-items: center;
-    background: var(--card); border: 1px solid var(--border);
-    border-radius: 7px; padding: 0.35rem;
-    font-size: 0.65rem; color: var(--muted); min-width: 72px;
-}
-.thumb-item img { border-radius: 4px; max-width: 72px; }
-
-/* ── Footer ───────────────────────────────────────────────────────────────── */
-.app-footer {
-    margin-top: 3rem;
-    padding-top: 1.2rem;
-    border-top: 1px solid var(--border);
-    font-size: 0.72rem;
-    color: var(--muted);
+/* ── Stats row ────────────────────────────────────────────────────────────── */
+.stats-row {{
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.55rem;
+    margin-bottom: 1rem;
+}}
+.stat-card {{
+    background: {_CARD};
+    border: 1px solid {_BORDER};
+    border-radius: 10px;
+    padding: 0.65rem 0.85rem;
     text-align: center;
-    line-height: 1.9;
-}
-.app-footer a { color: var(--accent); text-decoration: none; }
-.app-footer a:hover { text-decoration: underline; }
-.donate-addr {
+}}
+.stat-val {{
+    font-size: 1.3rem;
+    font-weight: 800;
+    color: {_ACCENT};
+    line-height: 1.1;
+}}
+.stat-lbl {{
+    font-size: 0.62rem;
+    color: {_MUTED};
+    margin-top: 0.2rem;
+    line-height: 1.3;
+}}
+
+/* ── Privacy badge ────────────────────────────────────────────────────────── */
+.privacy-strip {{
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+    background: {_BADGE_BG};
+    border: 1px solid {_BADGE_BORDER};
+    border-radius: 8px;
+    padding: 0.45rem 0.9rem;
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: {_ACCENT};
+    margin-bottom: 1.2rem;
+}}
+.privacy-strip span {{ display: flex; align-items: center; gap: 0.25rem; }}
+
+/* ── SHA badge ────────────────────────────────────────────────────────────── */
+.sha-badge {{
     font-family: 'Courier New', monospace;
     font-size: 0.68rem;
-    background: var(--sha-bg);
-    border: 1px solid var(--border);
+    background: {_SHA_BG};
+    color: {_SHA_TEXT};
+    border: 1px solid {_BORDER};
     border-radius: 6px;
-    padding: 0.25rem 0.5rem;
-    display: inline-block;
-    margin-top: 0.2rem;
+    padding: 0.4rem 0.65rem;
     word-break: break-all;
-}
+    line-height: 1.6;
+    margin-top: 0.4rem;
+}}
 
 /* ── Section divider ──────────────────────────────────────────────────────── */
-.sec-div { border: none; border-top: 1px solid var(--border); margin: 1rem 0; }
+.sec-div {{ border: none; border-top: 1px solid {_BORDER}; margin: 0.75rem 0; }}
 
 /* ── Metric cards ─────────────────────────────────────────────────────────── */
-[data-testid="stMetric"] {
-    background: var(--card);
-    border: 1px solid var(--border);
+[data-testid="stMetric"] {{
+    background: {_CARD};
+    border: 1px solid {_BORDER};
     border-radius: 10px;
-    padding: 0.75rem 1rem !important;
-}
+    padding: 0.65rem 0.9rem !important;
+}}
+[data-testid="stMetricValue"] {{ color: {_TEXT} !important; }}
+[data-testid="stMetricLabel"] {{ color: {_MUTED} !important; }}
+
+/* ── Buttons ──────────────────────────────────────────────────────────────── */
+.stButton > button[kind="primary"] {{
+    background: {_ACCENT} !important;
+    color: #fff !important;
+    border: none !important;
+    border-radius: 7px !important;
+    font-weight: 600 !important;
+}}
+.stButton > button[kind="primary"]:hover {{
+    background: {_ACCENT_DARK} !important;
+}}
+
+/* ── Inputs / selects ─────────────────────────────────────────────────────── */
+[data-testid="stTextInput"] input,
+[data-testid="stTextArea"] textarea,
+[data-testid="stSelectbox"] div[data-baseweb] {{
+    background: {_CARD} !important;
+    color: {_TEXT} !important;
+    border-color: {_BORDER} !important;
+}}
+
+/* ── File uploader ────────────────────────────────────────────────────────── */
+[data-testid="stFileUploader"] {{
+    border: 2px dashed {_BORDER} !important;
+    border-radius: 9px !important;
+    background: {_CARD} !important;
+}}
+[data-testid="stFileUploader"]:focus-within {{
+    border-color: {_ACCENT} !important;
+}}
+
+/* ── Thumb grid ───────────────────────────────────────────────────────────── */
+.thumb-grid {{ display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.6rem; }}
+.thumb-item {{
+    display: flex; flex-direction: column; align-items: center;
+    background: {_CARD}; border: 1px solid {_BORDER};
+    border-radius: 6px; padding: 0.3rem;
+    font-size: 0.62rem; color: {_MUTED}; min-width: 68px;
+}}
+.thumb-item img {{ border-radius: 3px; max-width: 68px; }}
+
+/* ── Toggle (day/night) ───────────────────────────────────────────────────── */
+[data-testid="stToggle"] label {{
+    font-size: 0.78rem !important;
+    color: {_TEXT} !important;
+    font-weight: 500 !important;
+}}
+
+/* ── Footer ───────────────────────────────────────────────────────────────── */
+.app-footer {{
+    margin-top: 2.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid {_BORDER};
+    font-size: 0.7rem;
+    color: {_MUTED};
+    text-align: center;
+    line-height: 1.9;
+}}
+.donate-addr {{
+    font-family: 'Courier New', monospace;
+    font-size: 0.65rem;
+    background: {_SHA_BG};
+    border: 1px solid {_BORDER};
+    border-radius: 5px;
+    padding: 0.2rem 0.45rem;
+    display: inline-block;
+    margin-top: 0.15rem;
+    word-break: break-all;
+    color: {_SHA_TEXT};
+}}
 </style>
 """
 
-_LIGHT_VARS = """
-<style>
-:root {
-    --accent:       #0ea5e9;
-    --accent-dark:  #0284c7;
-    --accent-hover: #0284c7;
-    --accent-glow:  rgba(14,165,233,.15);
-    --text:         #0f172a;
-    --muted:        #64748b;
-    --border:       #e2e8f0;
-    --card:         #ffffff;
-    --page-bg:      #f8fafc;
-    --badge-bg:     #f0f9ff;
-    --badge-border: #bae6fd;
-    --sha-bg:       #f1f5f9;
-    --sha-text:     #334155;
-}
-body, .stApp { background: var(--page-bg) !important; }
-[data-testid="stSidebar"] { background: #ffffff !important; }
-</style>
-"""
+st.markdown(_CSS, unsafe_allow_html=True)
 
-_DARK_VARS = """
-<style>
-:root {
-    --accent:       #38bdf8;
-    --accent-dark:  #0ea5e9;
-    --accent-hover: #0ea5e9;
-    --accent-glow:  rgba(56,189,248,.18);
-    --text:         #f1f5f9;
-    --muted:        #94a3b8;
-    --border:       #1e293b;
-    --card:         #0f172a;
-    --page-bg:      #020617;
-    --badge-bg:     #0c1a2e;
-    --badge-border: #1e3a5f;
-    --sha-bg:       #0f172a;
-    --sha-text:     #94a3b8;
-}
-body, .stApp { background: var(--page-bg) !important; color: var(--text) !important; }
-[data-testid="stSidebar"] { background: #080f1f !important; }
-</style>
-"""
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Session state
+# Navigation helpers
 # ─────────────────────────────────────────────────────────────────────────────
-def init_state() -> None:
-    defaults = {"active_tool": "Home", "dark_mode": False}
-    for k, v in defaults.items():
-        if k not in st.session_state:
-            st.session_state[k] = v
-
-
 def go_tool(name: str) -> None:
     st.session_state["active_tool"] = name
 
@@ -275,38 +364,30 @@ def go_tool(name: str) -> None:
 # Tool registry
 # ─────────────────────────────────────────────────────────────────────────────
 TOOLS: dict[str, dict] = {
-    # Organize
-    "Merge PDFs":            {"cat": "Organize",          "icon": "M", "desc": "Combine multiple PDFs into one file"},
-    "Split PDF":             {"cat": "Organize",          "icon": "S", "desc": "Extract pages or split into chunks"},
-    "Rotate & Reorder":      {"cat": "Organize",          "icon": "R", "desc": "Rotate or rearrange pages freely"},
-    "Remove Pages":          {"cat": "Organize",          "icon": "D", "desc": "Delete unwanted pages permanently"},
-    # Optimize
-    "Compress PDF":          {"cat": "Optimize",          "icon": "Z", "desc": "Reduce file size with image re-encoding"},
-    "Advanced Compress":     {"cat": "Optimize",          "icon": "A", "desc": "Batch compress with metadata strip"},
-    # Convert — to PDF
-    "Image to PDF":          {"cat": "Convert to PDF",    "icon": "I", "desc": "JPG / PNG / WEBP / TIFF → PDF"},
-    "Word to PDF":           {"cat": "Convert to PDF",    "icon": "W", "desc": "DOCX → PDF (via LibreOffice)"},
-    "PowerPoint to PDF":     {"cat": "Convert to PDF",    "icon": "P", "desc": "PPTX → PDF (via LibreOffice)"},
-    # Convert — from PDF
-    "PDF to Images":         {"cat": "Convert from PDF",  "icon": "G", "desc": "Export each PDF page as a PNG/JPG"},
-    "PDF to Word":           {"cat": "Convert from PDF",  "icon": "T", "desc": "Extract text into an editable DOCX"},
-    # Extract
-    "Extract Text":          {"cat": "Extract",           "icon": "E", "desc": "Pull all text out of a PDF"},
-    "Extract Tables":        {"cat": "Extract",           "icon": "B", "desc": "Save detected tables to Excel / CSV"},
-    "Extract Images":        {"cat": "Extract",           "icon": "X", "desc": "Download all embedded images as ZIP"},
-    "Compare PDFs":          {"cat": "Extract",           "icon": "C", "desc": "Find differences between two PDFs"},
-    # Security
-    "Protect PDF":           {"cat": "Security",          "icon": "L", "desc": "Encrypt with a password (AES-128)"},
-    "Unlock PDF":            {"cat": "Security",          "icon": "U", "desc": "Remove password protection"},
-    "Redact Content":        {"cat": "Security",          "icon": "K", "desc": "Permanently black out text or areas"},
-    "Sanitize PDF":          {"cat": "Security",          "icon": "N", "desc": "Strip metadata, JS, and hidden data"},
-    "Metadata Editor":       {"cat": "Security",          "icon": "H", "desc": "View and edit document metadata"},
-    # Annotate
-    "Add Watermark":         {"cat": "Annotate",          "icon": "V", "desc": "Overlay text or image watermark"},
-    "Page Numbers":          {"cat": "Annotate",          "icon": "F", "desc": "Insert page numbers and headers/footers"},
-    # OCR
-    "OCR PDF":               {"cat": "OCR",               "icon": "O", "desc": "Make scanned PDFs searchable (PaddleOCR)"},
-    "PDF Info":              {"cat": "OCR",               "icon": "Q", "desc": "Inspect metadata and document properties"},
+    "Merge PDFs":           {"cat": "Organize",          "desc": "Combine multiple PDFs into one"},
+    "Split PDF":            {"cat": "Organize",          "desc": "Extract pages or split into chunks"},
+    "Rotate & Reorder":     {"cat": "Organize",          "desc": "Rotate or rearrange pages"},
+    "Remove Pages":         {"cat": "Organize",          "desc": "Delete unwanted pages permanently"},
+    "Compress PDF":         {"cat": "Optimize",          "desc": "Reduce file size, 3 quality modes"},
+    "Advanced Compress":    {"cat": "Optimize",          "desc": "Batch compress + metadata strip"},
+    "Image to PDF":         {"cat": "Convert to PDF",    "desc": "JPG / PNG / WEBP / TIFF → PDF"},
+    "Word to PDF":          {"cat": "Convert to PDF",    "desc": "DOCX → PDF"},
+    "PowerPoint to PDF":    {"cat": "Convert to PDF",    "desc": "PPTX → PDF"},
+    "PDF to Images":        {"cat": "Convert from PDF",  "desc": "Export pages as PNG / JPEG ZIP"},
+    "PDF to Word":          {"cat": "Convert from PDF",  "desc": "Extract text into editable DOCX"},
+    "Extract Text":         {"cat": "Extract",           "desc": "Pull all text from a PDF"},
+    "Extract Tables":       {"cat": "Extract",           "desc": "Save tables to Excel / CSV"},
+    "Extract Images":       {"cat": "Extract",           "desc": "Download embedded images as ZIP"},
+    "Compare PDFs":         {"cat": "Extract",           "desc": "Find differences between two PDFs"},
+    "Protect PDF":          {"cat": "Security",          "desc": "Encrypt with password (AES-128)"},
+    "Unlock PDF":           {"cat": "Security",          "desc": "Remove password protection"},
+    "Redact Content":       {"cat": "Security",          "desc": "Permanently black out text/areas"},
+    "Sanitize PDF":         {"cat": "Security",          "desc": "Strip metadata, JS, hidden data"},
+    "Metadata Editor":      {"cat": "Security",          "desc": "View and edit document metadata"},
+    "Add Watermark":        {"cat": "Annotate",          "desc": "Overlay text or image watermark"},
+    "Page Numbers":         {"cat": "Annotate",          "desc": "Insert page numbers & header/footer"},
+    "OCR PDF":              {"cat": "OCR",               "desc": "Make scanned PDFs searchable"},
+    "PDF Info":             {"cat": "OCR",               "desc": "Inspect metadata & properties"},
 }
 
 CATEGORIES = [
@@ -314,20 +395,9 @@ CATEGORIES = [
     "Extract", "Security", "Annotate", "OCR",
 ]
 
-CAT_ICONS = {
-    "Organize":        "folder",
-    "Optimize":        "bolt",
-    "Convert to PDF":  "arrow-right-circle",
-    "Convert from PDF":"arrow-left-circle",
-    "Extract":         "layers",
-    "Security":        "shield",
-    "Annotate":        "edit",
-    "OCR":             "eye",
-}
-
 
 # ─────────────────────────────────────────────────────────────────────────────
-# SHA-256 verification helper
+# SHA-256 helpers
 # ─────────────────────────────────────────────────────────────────────────────
 def compute_sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -336,29 +406,26 @@ def compute_sha256(data: bytes) -> str:
 def show_sha256(data: bytes, label: str = "File") -> None:
     digest = compute_sha256(data)
     st.markdown(
-        f'<div class="sha-badge">'
-        f'<strong>SHA-256 ({label})</strong><br>{digest}'
-        f'</div>',
+        f'<div class="sha-badge"><strong>SHA-256 ({label})</strong><br>{digest}</div>',
         unsafe_allow_html=True,
     )
 
 
 def sha256_section(original: bytes, result: bytes) -> None:
-    """Show before/after SHA-256 fingerprints to prove local processing."""
     with st.expander("SHA-256 verification — confirm data never left your device", expanded=False):
         st.caption(
-            "These cryptographic fingerprints are computed entirely in your browser/machine. "
+            "Cryptographic fingerprints computed entirely on your machine. "
             "If the input hash matches your own checksum, no server ever touched your file."
         )
         c1, c2 = st.columns(2)
         with c1:
             st.markdown(
-                f'<div class="sha-badge"><strong>Input SHA-256</strong><br>{compute_sha256(original)}</div>',
+                f'<div class="sha-badge"><strong>Input</strong><br>{compute_sha256(original)}</div>',
                 unsafe_allow_html=True,
             )
         with c2:
             st.markdown(
-                f'<div class="sha-badge"><strong>Output SHA-256</strong><br>{compute_sha256(result)}</div>',
+                f'<div class="sha-badge"><strong>Output</strong><br>{compute_sha256(result)}</div>',
                 unsafe_allow_html=True,
             )
 
@@ -369,70 +436,90 @@ def sha256_section(original: bytes, result: bytes) -> None:
 def render_sidebar() -> None:
     with st.sidebar:
         # Brand
+        moon = "🌙" if _IS_DARK else "☀"
         st.markdown(
-            '<div style="padding:0.5rem 0 0.25rem;display:flex;align-items:center;gap:0.55rem;">'
-            '<span style="font-size:1.35rem;line-height:1;">&#128274;</span>'
-            '<span style="font-size:1.1rem;font-weight:800;color:var(--accent);letter-spacing:-0.01em;">OfflinePDF</span>'
-            '</div>',
+            f'<div style="padding:0.4rem 0 0.1rem;display:flex;align-items:center;gap:0.5rem;">'
+            f'<span style="font-size:1.2rem;">🔒</span>'
+            f'<span style="font-size:1.05rem;font-weight:800;color:{_ACCENT};letter-spacing:-0.01em;">OfflinePDF</span>'
+            f'</div>',
             unsafe_allow_html=True,
         )
         st.caption("100% local · zero uploads · zero telemetry")
+
         st.markdown('<hr class="sec-div">', unsafe_allow_html=True)
 
-        # Theme toggle
-        dm = st.toggle("Night mode", value=st.session_state["dark_mode"], key="dm_toggle")
-        st.session_state["dark_mode"] = dm
+        # Day / Night toggle — key syncs directly to session_state
+        st.toggle(
+            "Night mode",
+            key="dark_mode",
+        )
 
         st.markdown('<hr class="sec-div">', unsafe_allow_html=True)
 
         # Search
-        search = st.text_input("Search tools", placeholder="e.g. compress, OCR", label_visibility="collapsed")
+        search = st.text_input(
+            "search", placeholder="Search tools…",
+            label_visibility="collapsed", key="tool_search",
+        )
 
-        # Home
-        if st.button("Home", use_container_width=True, key="nav_home",
-                     type="primary" if st.session_state["active_tool"] == "Home" else "secondary"):
+        # Home button
+        active = st.session_state["active_tool"]
+        if st.button(
+            "Home",
+            use_container_width=True,
+            key="nav_home",
+            type="primary" if active == "Home" else "secondary",
+        ):
             go_tool("Home")
 
         # Per-category nav
         for cat in CATEGORIES:
-            tools_in_cat = [(n, m) for n, m in TOOLS.items() if m["cat"] == cat]
-            if search:
-                tools_in_cat = [(n, m) for n, m in tools_in_cat if search.lower() in n.lower() or search.lower() in m["desc"].lower()]
+            tools_in_cat = [
+                (n, m) for n, m in TOOLS.items()
+                if m["cat"] == cat and (
+                    not search or
+                    search.lower() in n.lower() or
+                    search.lower() in m["desc"].lower()
+                )
+            ]
             if not tools_in_cat:
                 continue
             st.markdown(f'<div class="cat-label">{cat}</div>', unsafe_allow_html=True)
-            for name, meta in tools_in_cat:
-                active = st.session_state["active_tool"] == name
-                if st.button(name, use_container_width=True, key=f"nav_{name}",
-                             type="primary" if active else "secondary"):
+            for name, _ in tools_in_cat:
+                if st.button(
+                    name,
+                    use_container_width=True,
+                    key=f"nav_{name}",
+                    type="primary" if active == name else "secondary",
+                ):
                     go_tool(name)
 
         st.markdown('<hr class="sec-div">', unsafe_allow_html=True)
+
         # Donate
         st.markdown(
-            '<div style="font-size:0.7rem;color:var(--muted);line-height:1.8;">'
-            '<strong style="color:var(--accent);">Support the project</strong><br>'
-            'BNB / ETH / BASE:<br>'
-            '<span style="font-family:monospace;font-size:0.65rem;word-break:break-all;">'
-            '0x89E669616DF9a216C32C8608B6B6fa1F427c436e'
-            '</span><br>'
-            '<em>Made with love by JET</em>'
-            '</div>',
+            f'<div style="font-size:0.68rem;color:{_MUTED};line-height:1.75;">'
+            f'<span style="color:{_ACCENT};font-weight:600;">Support the project</span><br>'
+            f'BNB / ETH / BASE:<br>'
+            f'<span style="font-family:monospace;font-size:0.62rem;word-break:break-all;color:{_SHA_TEXT};">'
+            f'0x89E669616DF9a216C32C8608B6B6fa1F427c436e'
+            f'</span><br>'
+            f'<em>Made with love by JET</em>'
+            f'</div>',
             unsafe_allow_html=True,
         )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Privacy strip (shown top of every tool page)
+# Privacy strip
 # ─────────────────────────────────────────────────────────────────────────────
 def privacy_strip() -> None:
     st.markdown(
         '<div class="privacy-strip">'
-        '<span>&#128274; Fully Offline</span>'
-        '<span>&#x2714; No uploads</span>'
-        '<span>&#x2714; No tracking</span>'
-        '<span>&#x2714; SHA-256 verified</span>'
-        '<span>&#x2714; Open source</span>'
+        '<span>🔒 Fully Offline</span>'
+        '<span>✔ No uploads</span>'
+        '<span>✔ No tracking</span>'
+        '<span>✔ SHA-256 verified</span>'
         '</div>',
         unsafe_allow_html=True,
     )
@@ -443,34 +530,55 @@ def privacy_strip() -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 def render_home() -> None:
     st.markdown(
-        '<h1 class="hero-title">OfflinePDF</h1>'
-        '<p class="hero-sub">A powerful, privacy-first PDF toolkit — '
-        'everything runs locally on your device, always.</p>',
+        f'<h1 class="hero-title">OfflinePDF</h1>'
+        f'<p class="hero-sub">A powerful, privacy-first PDF toolkit. '
+        f'Everything runs locally — your files never leave this device.</p>',
         unsafe_allow_html=True,
     )
     privacy_strip()
 
-    # Stats bar
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Tools", str(len(TOOLS)))
-    c2.metric("File types supported", "10+")
-    c3.metric("Data sent to servers", "0 bytes")
-    c4.metric("Storage used", "0 bytes")
+    # Stats row — fixed-height custom cards (no st.metric sizing quirks)
+    st.markdown(
+        f'<div class="stats-row">'
+        f'<div class="stat-card"><div class="stat-val">{len(TOOLS)}</div><div class="stat-lbl">Tools</div></div>'
+        f'<div class="stat-card"><div class="stat-val">10+</div><div class="stat-lbl">File types</div></div>'
+        f'<div class="stat-card"><div class="stat-val">0</div><div class="stat-lbl">Bytes sent</div></div>'
+        f'<div class="stat-card"><div class="stat-val">0</div><div class="stat-lbl">Stored data</div></div>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
 
-    st.markdown('<hr class="sec-div">', unsafe_allow_html=True)
-
+    # Tool cards — one fixed-height HTML card per tool, 4-column grid
     for cat in CATEGORIES:
         tools_in_cat = [(n, m) for n, m in TOOLS.items() if m["cat"] == cat]
         st.markdown(f'<div class="cat-label">{cat}</div>', unsafe_allow_html=True)
-        cols = st.columns(min(4, len(tools_in_cat)))
-        for i, (name, meta) in enumerate(tools_in_cat):
-            with cols[i % len(cols)]:
-                if st.button(
-                    f"**{name}**\n{meta['desc']}",
-                    use_container_width=True,
-                    key=f"home_{name}",
-                ):
-                    go_tool(name)
+
+        # Render cards in rows of 4 using Streamlit columns so click events work
+        rows = [tools_in_cat[i:i+4] for i in range(0, len(tools_in_cat), 4)]
+        for row in rows:
+            cols = st.columns(4)
+            for col_idx in range(4):
+                with cols[col_idx]:
+                    if col_idx < len(row):
+                        name, meta = row[col_idx]
+                        # Invisible button overlay — the HTML card is purely visual,
+                        # the real click target is the Streamlit button underneath.
+                        st.markdown(
+                            f'<div class="tool-card">'
+                            f'<div class="tc-name">{name}</div>'
+                            f'<div class="tc-desc">{meta["desc"]}</div>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
+                        if st.button(
+                            "Open",
+                            key=f"home_{name}",
+                            use_container_width=True,
+                        ):
+                            go_tool(name)
+                    else:
+                        # Empty spacer to keep grid aligned
+                        st.markdown('<div style="height:82px;"></div>', unsafe_allow_html=True)
 
     _footer()
 
@@ -480,18 +588,18 @@ def render_home() -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 def _footer() -> None:
     st.markdown(
-        '<div class="app-footer">'
-        'OfflinePDF &nbsp;·&nbsp; Made with love by <strong>JET</strong> &nbsp;·&nbsp; '
-        'All processing is 100% local — your files never leave this device.<br>'
-        'Support the project (BNB / ETH / BASE):<br>'
-        '<span class="donate-addr">0x89E669616DF9a216C32C8608B6B6fa1F427c436e</span>'
-        '</div>',
+        f'<div class="app-footer">'
+        f'OfflinePDF &nbsp;·&nbsp; Made with love by <strong>JET</strong> &nbsp;·&nbsp; '
+        f'All processing is 100% local — your files never leave this device.<br>'
+        f'Support the project (BNB / ETH / BASE):<br>'
+        f'<span class="donate-addr">0x89E669616DF9a216C32C8608B6B6fa1F427c436e</span>'
+        f'</div>',
         unsafe_allow_html=True,
     )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Shared upload / download helpers
+# Shared helpers
 # ─────────────────────────────────────────────────────────────────────────────
 def upload_pdf(label: str = "Upload PDF", multiple: bool = False, key: str = "pdf_up"):
     return st.file_uploader(label, type=["pdf"], accept_multiple_files=multiple, key=key)
@@ -547,7 +655,7 @@ def _zip_named(files: list[tuple[str, bytes]]) -> bytes:
 def tool_merge() -> None:
     privacy_strip()
     st.subheader("Merge PDFs")
-    st.caption("Combine multiple PDF files into one. Files are merged in the order they are uploaded.")
+    st.caption("Combine multiple PDF files into one. Files are merged in upload order.")
     files = upload_pdf("Upload PDFs to merge", multiple=True, key="merge_up")
     if not files:
         return
@@ -638,7 +746,6 @@ def tool_rotate_reorder() -> None:
             download_pdf(result, "rotated.pdf")
             sha256_section(pdf_bytes, result)
         show_thumbs(pdf_bytes)
-
     with tab2:
         st.caption("Enter new page order as comma-separated 1-indexed numbers.")
         order_input = st.text_input("New order", value=", ".join(str(i+1) for i in range(total)))
@@ -756,7 +863,10 @@ def tool_image_to_pdf() -> None:
     privacy_strip()
     st.subheader("Image to PDF")
     st.caption("Convert JPG, PNG, WEBP, BMP, or TIFF images into a single PDF. Each image becomes one page.")
-    files = upload_files("Upload images", ["jpg", "jpeg", "png", "webp", "bmp", "tiff", "tif"], multiple=True, key="img2pdf_up")
+    files = upload_files(
+        "Upload images", ["jpg", "jpeg", "png", "webp", "bmp", "tiff", "tif"],
+        multiple=True, key="img2pdf_up",
+    )
     if not files:
         return
     st.caption(f"{len(files)} image(s) selected.")
@@ -784,8 +894,7 @@ def tool_word_to_pdf() -> None:
         with st.spinner("Converting…"):
             result = pu.docx_to_pdf(f.read())
         if result is None:
-            st.error("Conversion failed. LibreOffice may not be installed in this environment. "
-                     "The PDF was created from extracted text instead.")
+            st.error("Conversion failed.")
         else:
             st.success(f"Converted — {len(result)//1024} KB.")
             download_pdf(result, f.name.replace(".docx", ".pdf"), "Download PDF")
@@ -799,7 +908,7 @@ def tool_word_to_pdf() -> None:
 def tool_pptx_to_pdf() -> None:
     privacy_strip()
     st.subheader("PowerPoint to PDF")
-    st.caption("Convert a .pptx file to PDF. Requires LibreOffice in the runtime environment.")
+    st.caption("Convert a .pptx file to PDF.")
     f = upload_files("Upload .pptx", ["pptx"], key="pptx_up")
     if not f:
         return
@@ -821,7 +930,7 @@ def tool_pptx_to_pdf() -> None:
 def tool_pdf_to_images() -> None:
     privacy_strip()
     st.subheader("PDF to Images")
-    st.caption("Export every page of a PDF as a PNG or JPEG image, packed into a ZIP archive.")
+    st.caption("Export every page as a PNG or JPEG image, packed into a ZIP archive.")
     f = upload_pdf(key="pdf2img_up")
     if not f:
         return
@@ -847,7 +956,7 @@ def tool_pdf_to_images() -> None:
 def tool_pdf_to_word() -> None:
     privacy_strip()
     st.subheader("PDF to Word (DOCX)")
-    st.caption("Extract text from a PDF and save it as an editable .docx file. Best for text-heavy PDFs.")
+    st.caption("Extract text from a PDF and save it as an editable .docx file.")
     f = upload_pdf(key="pdf2word_up")
     if not f:
         return
@@ -882,7 +991,7 @@ def tool_extract_text() -> None:
             st.warning("No extractable text found — try the OCR tool for scanned documents.")
         else:
             st.success(f"{len(text):,} characters extracted.")
-            st.text_area("Text", value=text, height=380)
+            st.text_area("Text", value=text, height=360)
             st.download_button("Download .txt", data=text.encode(), file_name="extracted.txt", mime="text/plain")
             show_sha256(pdf_bytes, "Input PDF")
     _footer()
@@ -991,10 +1100,10 @@ def tool_protect() -> None:
     if not files:
         return
     c1, c2 = st.columns(2)
-    user_pwd = c1.text_input("User password (to open)", type="password")
+    user_pwd  = c1.text_input("User password (to open)", type="password")
     owner_pwd = c2.text_input("Owner password (optional)", type="password")
     allow_print = st.checkbox("Allow printing", value=True)
-    allow_copy = st.checkbox("Allow copying text", value=False)
+    allow_copy  = st.checkbox("Allow copying text", value=False)
     if st.button("Protect", type="primary"):
         if not user_pwd:
             st.error("Enter a user password.")
@@ -1054,8 +1163,10 @@ def tool_redact() -> None:
     pdf_bytes = f.read()
     tab1, tab2 = st.tabs(["Keyword Redaction", "Area Redaction"])
     with tab1:
-        keywords_input = st.text_area("Keywords to redact (one per line)", height=110,
-                                      placeholder="SSN\nDate of Birth\nCONFIDENTIAL")
+        keywords_input = st.text_area(
+            "Keywords to redact (one per line)", height=110,
+            placeholder="SSN\nDate of Birth\nCONFIDENTIAL",
+        )
         if st.button("Redact Keywords", type="primary", key="kw_btn"):
             kws = [k.strip() for k in keywords_input.splitlines() if k.strip()]
             if not kws:
@@ -1133,16 +1244,18 @@ def tool_metadata() -> None:
     tab1, tab2 = st.tabs(["Edit", "Strip All"])
     with tab1:
         c1, c2 = st.columns(2)
-        title   = c1.text_input("Title",    value=info.get("title", ""))
-        author  = c2.text_input("Author",   value=info.get("author", ""))
-        subject = c1.text_input("Subject",  value=info.get("subject", ""))
-        creator = c2.text_input("Creator",  value=info.get("creator", ""))
+        title    = c1.text_input("Title",   value=info.get("title", ""))
+        author   = c2.text_input("Author",  value=info.get("author", ""))
+        subject  = c1.text_input("Subject", value=info.get("subject", ""))
+        creator  = c2.text_input("Creator", value=info.get("creator", ""))
         keywords = st.text_input("Keywords", value=info.get("keywords", ""))
         if st.button("Save Metadata", type="primary"):
             with st.spinner("Saving…"):
-                result = pu.edit_metadata(pdf_bytes, {"title": title, "author": author,
-                                                       "subject": subject, "creator": creator,
-                                                       "keywords": keywords})
+                result = pu.edit_metadata(pdf_bytes, {
+                    "title": title, "author": author,
+                    "subject": subject, "creator": creator,
+                    "keywords": keywords,
+                })
             st.success("Metadata updated.")
             download_pdf(result, "metadata_edited.pdf")
             sha256_section(pdf_bytes, result)
@@ -1170,10 +1283,10 @@ def tool_watermark() -> None:
     wm_type = st.radio("Type", ["Text", "Image"], horizontal=True)
     if wm_type == "Text":
         c1, c2 = st.columns(2)
-        text = c1.text_input("Text", value="CONFIDENTIAL")
+        text      = c1.text_input("Text", value="CONFIDENTIAL")
         font_size = c1.slider("Font size", 20, 120, 60)
-        opacity = c2.slider("Opacity", 0.05, 1.0, 0.25, step=0.05)
-        angle = c2.slider("Angle", -180, 180, 45)
+        opacity   = c2.slider("Opacity", 0.05, 1.0, 0.25, step=0.05)
+        angle     = c2.slider("Angle", -180, 180, 45)
         if st.button("Apply Watermark", type="primary"):
             with st.spinner("Applying…"):
                 result = pu.add_text_watermark(pdf_bytes, text, opacity=opacity, angle=angle, font_size=font_size)
@@ -1185,12 +1298,14 @@ def tool_watermark() -> None:
         if img_file:
             c1, c2 = st.columns(2)
             position = c1.selectbox("Position", ["center", "top-left", "top-right", "bottom-left", "bottom-right"])
-            opacity = c1.slider("Opacity", 0.05, 1.0, 0.3, step=0.05)
-            scale = c2.slider("Scale", 0.05, 0.8, 0.3, step=0.05)
+            opacity  = c1.slider("Opacity", 0.05, 1.0, 0.3, step=0.05)
+            scale    = c2.slider("Scale", 0.05, 0.8, 0.3, step=0.05)
             if st.button("Apply Watermark", type="primary"):
                 with st.spinner("Applying…"):
-                    result = pu.add_image_watermark(pdf_bytes, img_file.read(), position=position,
-                                                    opacity=opacity, scale=scale)
+                    result = pu.add_image_watermark(
+                        pdf_bytes, img_file.read(),
+                        position=position, opacity=opacity, scale=scale,
+                    )
                 st.success("Watermark applied.")
                 download_pdf(result, "watermarked.pdf")
                 sha256_section(pdf_bytes, result)
@@ -1208,19 +1323,21 @@ def tool_page_numbers() -> None:
         return
     pdf_bytes = f.read()
     c1, c2 = st.columns(2)
-    position = c1.selectbox("Number position",
+    position   = c1.selectbox("Number position",
         ["bottom-center", "bottom-left", "bottom-right", "top-center", "top-left", "top-right"])
-    start_num = c1.number_input("Start number", min_value=1, value=1)
+    start_num  = c1.number_input("Start number", min_value=1, value=1)
     font_size  = c1.slider("Font size", 6, 20, 10)
-    prefix = c2.text_input("Prefix", value="")
-    suffix = c2.text_input("Suffix", value="")
+    prefix      = c2.text_input("Prefix", value="")
+    suffix      = c2.text_input("Suffix", value="")
     header_text = c2.text_input("Header text (optional)", value="")
     footer_text = c2.text_input("Footer text (optional)", value="")
     if st.button("Apply", type="primary"):
         with st.spinner("Adding page numbers…"):
-            result = pu.add_page_numbers(pdf_bytes, position=position, font_size=font_size,
-                                         start_number=int(start_num), prefix=prefix, suffix=suffix,
-                                         header_text=header_text, footer_text=footer_text)
+            result = pu.add_page_numbers(
+                pdf_bytes, position=position, font_size=font_size,
+                start_number=int(start_num), prefix=prefix, suffix=suffix,
+                header_text=header_text, footer_text=footer_text,
+            )
         st.success("Page numbers added.")
         download_pdf(result, "numbered.pdf")
         sha256_section(pdf_bytes, result)
@@ -1244,8 +1361,10 @@ def tool_ocr() -> None:
     files = upload_pdf("Upload PDF(s)", multiple=True, key="ocr_up")
     if not files:
         return
-    lang_opts = {"English": "en", "Arabic": "ar", "French": "fr", "German": "de",
-                 "Spanish": "es", "Chinese (Simplified)": "ch", "Japanese": "japan", "Korean": "korean"}
+    lang_opts = {
+        "English": "en", "Arabic": "ar", "French": "fr", "German": "de",
+        "Spanish": "es", "Chinese (Simplified)": "ch", "Japanese": "japan", "Korean": "korean",
+    }
     c1, c2 = st.columns(2)
     selected = c1.multiselect("Languages", list(lang_opts.keys()), default=["English"])
     out_mode = c2.radio("Output", ["Searchable PDF", "Plain Text"], horizontal=True)
@@ -1272,9 +1391,11 @@ def tool_ocr() -> None:
             for name, text, _ in results:
                 with st.expander(name):
                     st.text_area("", value=text, height=280, key=f"ocr_{name}")
-                    st.download_button("Download .txt", data=text.encode(),
-                                       file_name=name.replace(".pdf", "_ocr.txt"),
-                                       mime="text/plain", key=f"dl_{name}")
+                    st.download_button(
+                        "Download .txt", data=text.encode(),
+                        file_name=name.replace(".pdf", "_ocr.txt"),
+                        mime="text/plain", key=f"dl_{name}",
+                    )
         else:
             if len(results) == 1:
                 download_pdf(results[0][1], results[0][0].replace(".pdf", "_searchable.pdf"))
@@ -1301,9 +1422,11 @@ def tool_pdf_info() -> None:
     c2.metric("Size", f"{len(pdf_bytes)/1024:.1f} KB")
     c3.metric("Encrypted", "Yes" if info["encrypted"] else "No")
     cat_header("Document Properties")
-    fields = {"Title": "title", "Author": "author", "Subject": "subject",
-              "Creator": "creator", "Producer": "producer", "Keywords": "keywords",
-              "Created": "creation_date", "Modified": "mod_date", "Page Size": "page_size"}
+    fields = {
+        "Title": "title", "Author": "author", "Subject": "subject",
+        "Creator": "creator", "Producer": "producer", "Keywords": "keywords",
+        "Created": "creation_date", "Modified": "mod_date", "Page Size": "page_size",
+    }
     for label, key in fields.items():
         val = info.get(key, "")
         if val:
@@ -1350,9 +1473,6 @@ TOOL_RENDERERS = {
 # Main
 # ─────────────────────────────────────────────────────────────────────────────
 def main() -> None:
-    init_state()
-    st.markdown(_SHARED_CSS, unsafe_allow_html=True)
-    st.markdown(_DARK_VARS if st.session_state["dark_mode"] else _LIGHT_VARS, unsafe_allow_html=True)
     render_sidebar()
     active = st.session_state.get("active_tool", "Home")
     renderer = TOOL_RENDERERS.get(active, render_home)
