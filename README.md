@@ -1,6 +1,22 @@
-# PrivatePDF 2.0
+# PrivatePDF 3.0
 
-A classic paper-and-ink PDF workspace for consumers and small businesses. The Next.js website now processes documents in the browser, with 23 functional tools, previews, batch jobs, favorites, search, light/dark themes, and mobile layouts. A separate local Python toolkit retains specialist PDF operations.
+A classic paper-and-ink **local file workspace** for consumers and businesses. Open files once, select compatible tools, review outputs, then continue using them without another upload. The registry generates the actual tool count; see [TOOL_CATALOG.md](TOOL_CATALOG.md) for supported and planned capabilities.
+
+The original 23 PDF tools remain. New shared engines add image transforms and metadata cleanup, text/CSV/JSON, checksums and archives, Office text/properties/media extraction, local English OCR/searchable PDFs/raster redaction, audio-to-WAV operations and video frame export. A persistent session tray, cancellable workers, sequential batch queue with partial success/retry, saved workflows, privacy center and opt-in app caching connect them. No backend processes user files.
+
+See [format support](FORMAT_SUPPORT_MATRIX.md), [metadata support](METADATA_SUPPORT_MATRIX.md), [privacy model](PRIVACY_MODEL.md), [media architecture](MEDIA_ENGINE_ARCHITECTURE.md) and [roadmap](IMPLEMENTATION_ROADMAP.md). Unsupported formats, advanced codecs and exact Office rendering are not advertised as available. The 500+ vision is an eventual architecture target.
+
+## Use the workspace
+
+1. Open files/folder, drop files into the tray or paste an image/text outside an input.
+2. Select files in the tray; each tool uses compatible selected files.
+3. Configure and process locally. Batch failures retain successful outputs. Cancel worker jobs and retry failed inputs.
+4. Review/download outputs or choose **Continue with results** to use them in the next tool.
+5. **Workflows** runs ordered operations; save settings explicitly in the browser. File contents are not saved.
+6. **Import URL** analyzes a direct CORS-permitted file before downloading it on request. No provider scraping/proxy.
+7. **Privacy center** clears files/settings/caches and enables optional offline asset caching. Engines need their assets cached; OCR assets are not currently in the offline whitelist.
+
+English OCR requires enabling about 7 MB of local model/WASM assets per tool. OCR redaction creates raster pages without source objects or hidden text; review every page because recognition can miss names. It is not an automatic guarantee of sensitive-data discovery.
 
 ## Web tools
 
@@ -23,7 +39,7 @@ npm ci
 npm run dev
 ```
 
-Open the printed localhost URL. Both `/` and `/app` open the browser workspace. The installation script copies the matching PDF.js worker, CMaps, fonts, WASM, and license to `public/pdfjs/`; these generated files are ignored by Git. No Google Fonts or third-party asset CDN is required.
+Open the printed localhost URL. Both `/` and `/app` open the browser workspace. Installation copies matching PDF.js assets to `public/pdfjs/` and Tesseract worker/core/English model assets to `public/ocr/`. Generated assets are ignored by Git and recreated by npm ci. OCR assets are not loaded at startup. No Google Fonts or third-party asset CDN is required.
 
 ```sh
 npm run build
@@ -35,10 +51,10 @@ npm start
 ## Privacy and behavior
 
 - File contents are read with browser APIs and processed in memory. There is no document upload endpoint, analytics SDK, authentication service, or cloud storage.
-- Only favorite tool IDs and theme preferences enter localStorage. Documents, signatures, invoice data, and session activity do not.
+- Favorite tool IDs, theme and explicitly saved workflow settings enter localStorage. Documents, signatures, invoice data and PDF session activity do not. Workflow settings can contain text you intentionally save.
 - Originals are not overwritten. Download generated outputs individually or in a ZIP; duplicate output names are indexed to avoid replacement.
-- Batches allow up to 30 files and 100 MB combined. Large rendered pages have a pixel limit. Use the local Python toolkit for larger jobs.
-- Loading the website and new processing modules requires app assets from the host. This is local file processing, not a guaranteed offline-installable PWA. After loading a tool's assets, document processing requires no upload.
+- The tray accepts up to 1,000 file references. PDF operations have a 100 MB combined input budget; grouped utilities have 200 MB. Images/pages are capped at 24 megapixels. Text input is 20 MB. Audio input is 30 MB and ten minutes. Mobile devices may require smaller jobs.
+- App assets load from the host. Optional service-worker caching supports previously loaded shell/engines; it does not cache user content or guarantee all tools offline. Browser processing requires no document upload.
 - SHA-256 is a fingerprint, not proof of authenticity. Privacy depends on the deployed code and browser environment; extensions and the hosting operator remain outside this app's control.
 
 ## Operation limits
@@ -81,7 +97,7 @@ python -m pytest tests/test_pdf_utils.py -q
 
 `npm run typecheck` is also available after Next.js has generated route types. To use installed Edge instead of downloaded Chromium, set `PLAYWRIGHT_EXECUTABLE_PATH` to its executable path. Browser tests start a production server on port 3002. CI builds and runs the web and Python suites separately.
 
-Tests inspect actual downloads, form values, document page counts, archive contents, fingerprint hashes, invoice arithmetic, permissions, image decoding, sanitization, and long-document pagination. Browser coverage includes local processing with no upload requests, mobile overflow, themes, help, and automated accessibility scans. OCR model execution and LibreOffice conversion are optional integrations and are not covered by the core suite.
+Tests inspect actual downloads, form values, document page counts, archive contents, fingerprint hashes, invoice arithmetic, permissions, image decoding, sanitization, and long-document pagination. Browser coverage includes local processing with no upload requests, mobile overflow, themes, help, and automated accessibility scans. The browser suite executes the local English OCR model, verifies searchable output, and checks engine downloads. Optional Python OCR and LibreOffice conversion remain separate and unverified integrations.
 
 ## Maintenance
 

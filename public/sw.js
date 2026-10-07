@@ -1,0 +1,7 @@
+/* Opt-in app asset cache. Never caches uploaded/imported user files or remote URLs. */
+const CACHE='privatepdf-app-v3';
+const permitted=url=>url.origin===self.location.origin&&(url.pathname==='/'||url.pathname==='/app'||url.pathname.startsWith('/_next/static/')||url.pathname.startsWith('/pdfjs/'));
+self.addEventListener('install',()=>self.skipWaiting());
+self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
+self.addEventListener('message',event=>{if(event.data?.type==='CACHE_URLS')event.waitUntil((async()=>{const cache=await caches.open(CACHE);for(const value of event.data.urls||[]){const url=new URL(value,self.location.origin);if(permitted(url))try{const response=await fetch(url);if(response.ok)await cache.put(url,response);}catch{}}})());});
+self.addEventListener('fetch',event=>{const url=new URL(event.request.url);if(event.request.method!=='GET'||!permitted(url))return;event.respondWith((async()=>{const cache=await caches.open(CACHE);if(event.request.mode==='navigate'){try{const response=await fetch(event.request);if(response.ok)await cache.put(event.request,response.clone());return response;}catch{return(await cache.match(event.request))||(await cache.match('/'))||Response.error();}}const cached=await cache.match(event.request);if(cached)return cached;const response=await fetch(event.request);if(response.ok)await cache.put(event.request,response.clone());return response;})());});

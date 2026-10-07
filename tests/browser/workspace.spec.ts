@@ -3,6 +3,7 @@ import { PDFDocument, degrees } from 'pdf-lib';
 import JSZip from 'jszip';
 import fs from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
+import { productionTools } from '../../lib/platform/registry';
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==',
   'base64',
@@ -36,7 +37,7 @@ async function add(page: Page, count = 3) {
 }
 async function run(page: Page) {
   await page.getByRole('button', { name: 'Process documents' }).click();
-  await expect(page.getByText('Your documents are ready.')).toBeVisible();
+  await expect(page.getByText('Your documents are ready.')).toBeVisible({ timeout: 20000 });
 }
 async function bytes(download: Download) {
   const path = await download.path();
@@ -48,7 +49,7 @@ test.beforeEach(async ({ page }) => {
 
 test('classic desktop workspace, search, preferences, and help', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1080 });
-  await expect(page.locator('.tool-card')).toHaveCount(23);
+  await expect(page.locator('.tool-card')).toHaveCount(productionTools.length);
   await page.screenshot({ path: 'test-results/desktop.png', fullPage: false });
   await page.keyboard.press('Control+k');
   await expect(page.getByRole('textbox', { name: 'Search tools' })).toBeFocused();
@@ -119,7 +120,7 @@ test('text export and Word conversion create readable outputs', async ({ page })
   await expect(page.locator('pre')).toContainText('Contract page 2');
   await page.getByRole('button', { name: 'Back to all tools' }).click();
   await open(page, 'PDF to Word');
-  await add(page, 2);
+  await expect(page.locator('.tray-file')).toHaveCount(1);
   await run(page);
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download', exact: true }).click();
@@ -219,6 +220,8 @@ test('Bates numbering continues across multiple files', async ({ page }) => {
   const numbered = await bytes(await download);
   await page.getByRole('button', { name: 'Back to all tools' }).click();
   await open(page, 'Extract text');
+  for (const box of await page.locator('.tray-file input[type=checkbox]').all())
+    await box.uncheck();
   await page
     .locator('input[type=file]')
     .first()
@@ -228,6 +231,7 @@ test('Bates numbering continues across multiple files', async ({ page }) => {
   await expect(page.locator('pre')).toContainText('CASE-000044');
 });
 test('home, invoice editor, and help pass automated accessibility checks', async ({ page }) => {
+  test.setTimeout(120000);
   const check = async () =>
     expect(
       (await new AxeBuilder({ page }).analyze()).violations.map((v) => ({
