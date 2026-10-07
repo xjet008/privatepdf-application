@@ -4,6 +4,8 @@ import { useSession } from './Session';
 import { SchemaFields } from './SchemaFields';
 import { FilePreview } from './FilePreview';
 import { Results } from './Results';
+import { PageOrganizer } from './PageOrganizer';
+import { FormDesigner } from './FormDesigner';
 import { runJob } from '@/lib/platform/jobs';
 import { matchesType } from '@/lib/platform/registry';
 import {
@@ -45,6 +47,10 @@ export function ToolPanel({ tool }: { tool: ToolDefinition }) {
   );
   async function run(onlyFailed = false) {
     if (busy) return;
+    if (tool.singleFileOnly && files.length !== 1) {
+      setError('Select exactly one PDF in the tray.');
+      return;
+    }
     setBusy(true);
     setError('');
     if (!onlyFailed) setOutputs([]);
@@ -55,11 +61,11 @@ export function ToolPanel({ tool }: { tool: ToolDefinition }) {
       : files;
     setQueue(chosen.map((f) => ({ id: f.id, name: f.file.name, status: 'Queued' })));
     const completed: EngineOutput[] = [];
-    const group = ['zip', 'duplicates', 'rename', 'csv-merge', 'interleave'].includes(
+    const group = ['zip', 'duplicates', 'rename', 'csv-merge', 'interleave', 'add-image'].includes(
       tool.operation,
     );
     try {
-      const groups = group ? [chosen] : chosen.map((f) => [f]);
+      const groups = tool.noInputRequired ? [[]] : group ? [chosen] : chosen.map((f) => [f]);
       for (const batch of groups) {
         if (controller.signal.aborted) break;
         setQueue((p) =>
@@ -97,7 +103,7 @@ export function ToolPanel({ tool }: { tool: ToolDefinition }) {
                 : q,
             ),
           );
-          if (group) throw e;
+          if (group || tool.noInputRequired) throw e;
         }
       }
       setProgress({
@@ -121,14 +127,35 @@ export function ToolPanel({ tool }: { tool: ToolDefinition }) {
     <div className="editor-layout">
       <section className="editor-panel">
         <p className="caption">
+          {tool.noInputRequired ? 'Create a document without an input file. ' : ''}
           {files.length} compatible selected file{files.length === 1 ? '' : 's'} ·{' '}
           {tool.estimatedMemory}. Use the tray to change your selection.
         </p>
         <fieldset disabled={busy}>
-          <SchemaFields schema={tool.optionsSchema} value={settings} onChange={setSettings} />
+          {tool.operation === 'organize' && (
+            <PageOrganizer
+              file={files.length === 1 ? files[0].file : undefined}
+              value={settings}
+              onChange={setSettings}
+            />
+          )}
+          {tool.operation === 'create-form' && (
+            <FormDesigner value={settings} onChange={setSettings} />
+          )}
+          <SchemaFields
+            schema={tool.optionsSchema.filter((o) => !['layout', 'fields'].includes(o.key))}
+            value={settings}
+            onChange={setSettings}
+          />
           <button
             className="primary run-button"
-            disabled={!files.length || busy}
+            disabled={
+              busy ||
+              (!tool.noInputRequired && !files.length) ||
+              (tool.singleFileOnly && files.length !== 1) ||
+              (tool.operation === 'organize' && settings.layout === '[]') ||
+              (tool.operation === 'create-form' && settings.fields === '[]')
+            }
             onClick={() => run()}
           >
             Process files
@@ -172,7 +199,9 @@ export function ToolPanel({ tool }: { tool: ToolDefinition }) {
         )}
         <Results outputs={outputs} />
       </section>
-      <FilePreview file={files[0]?.file} />
+      <FilePreview
+        file={files.find((f) => f.file.type === 'application/pdf')?.file ?? files[0]?.file}
+      />
     </div>
   );
 }

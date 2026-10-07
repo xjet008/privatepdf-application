@@ -5,6 +5,7 @@ import { SchemaFields } from './SchemaFields';
 import { Results } from './Results';
 import { productionTools, toolById } from '@/lib/platform/registry';
 import { runJob } from '@/lib/platform/jobs';
+import { workflowPresets, presetSteps } from '@/lib/platform/workflow-presets';
 import {
   settingsFor,
   type WorkflowStep,
@@ -23,6 +24,7 @@ export function WorkflowPanel() {
     [busy, setBusy] = useState(false),
     [status, setStatus] = useState(''),
     [error, setError] = useState('');
+  const [preset, setPreset] = useState(workflowPresets[0].id);
   const abort = useRef<AbortController | null>(null),
     drag = useRef<number | null>(null);
   useEffect(() => {
@@ -47,7 +49,7 @@ export function WorkflowPanel() {
       localStorage.setItem('privatepdf-workflows', JSON.stringify(value));
       setSaved(value);
     } catch {
-      setError('Browser storage is unavailable. Export the workflow instead.');
+      setError('Browser storage is unavailable. Your workflow remains open for this session.');
     }
   };
   useEffect(() => {
@@ -112,6 +114,29 @@ export function WorkflowPanel() {
         signatures are never saved.
       </p>
       <fieldset disabled={busy}>
+        <div className="workflow-toolbar">
+          <label className="field">
+            Start from a preset
+            <select value={preset} onChange={(e) => setPreset(e.target.value)}>
+              {workflowPresets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <small>{workflowPresets.find((p) => p.id === preset)?.description}</small>
+          </label>
+          <button
+            className="secondary"
+            onClick={() => {
+              setSteps(presetSteps(preset));
+              setName(workflowPresets.find((p) => p.id === preset)!.name);
+              setError('');
+            }}
+          >
+            Load preset
+          </button>
+        </div>
         <label className="field">
           Workflow name
           <input value={name} onChange={(e) => setName(e.target.value)} />

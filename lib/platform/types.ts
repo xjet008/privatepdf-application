@@ -1,4 +1,5 @@
-export type EngineId = 'pdf' | 'image' | 'metadata' | 'data' | 'file' | 'office' | 'media' | 'ocr';
+export type EngineId =
+  'pdf' | 'pdf-plus' | 'image' | 'metadata' | 'data' | 'file' | 'office' | 'media' | 'ocr';
 export type Value = string | number | boolean;
 export type Settings = Record<string, Value>;
 export type OptionDefinition = {
@@ -12,6 +13,7 @@ export type OptionDefinition = {
   choices?: { value: string; label: string }[];
   hint?: string;
   advanced?: boolean;
+  integer?: boolean;
 };
 export type ToolDefinition = {
   id: string;
@@ -38,6 +40,8 @@ export type ToolDefinition = {
   maxFileSize: number;
   featured?: boolean;
   pipelineSupported: boolean;
+  noInputRequired?: boolean;
+  singleFileOnly?: boolean;
 };
 export type EngineInput = { name: string; bytes: Uint8Array; mime?: string };
 export type EngineOutput = { name: string; bytes: Uint8Array; mime: string; summary?: string };

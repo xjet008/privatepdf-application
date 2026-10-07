@@ -509,7 +509,7 @@ function WorkspaceInner() {
             Help & privacy
           </button>
           <div className="made-by">
-            Made with care by JET <span>v3.0</span>
+            Made with care by JET <span>v3.1</span>
           </div>
         </div>
       </aside>
@@ -964,6 +964,7 @@ function WorkspaceInner() {
                               >
                                 <option value="png">PNG</option>
                                 <option value="jpeg">JPEG</option>
+                                <option value="webp">WebP</option>
                               </select>
                             </Field>
                             <Field label="Resolution">

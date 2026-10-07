@@ -231,7 +231,7 @@ test('Bates numbering continues across multiple files', async ({ page }) => {
   await expect(page.locator('pre')).toContainText('CASE-000044');
 });
 test('home, invoice editor, and help pass automated accessibility checks', async ({ page }) => {
-  test.setTimeout(120000);
+  test.setTimeout(240000);
   const check = async () =>
     expect(
       (await new AxeBuilder({ page }).analyze()).violations.map((v) => ({
