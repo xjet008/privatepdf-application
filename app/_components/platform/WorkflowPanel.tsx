@@ -1,0 +1,265 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import { useSession } from './Session';
+import { SchemaFields } from './SchemaFields';
+import { Results } from './Results';
+import { productionTools, toolById } from '@/lib/platform/registry';
+import { runJob } from '@/lib/platform/jobs';
+import {
+  settingsFor,
+  type WorkflowStep,
+  type SavedWorkflow,
+  type EngineOutput,
+  type EngineInput,
+} from '@/lib/platform/types';
+const candidates = productionTools.filter((t) => t.pipelineSupported);
+export function WorkflowPanel() {
+  const session = useSession(),
+    [steps, setSteps] = useState<WorkflowStep[]>([]),
+    [saved, setSaved] = useState<SavedWorkflow[]>([]),
+    [name, setName] = useState('My workflow'),
+    [next, setNext] = useState(candidates[0].id),
+    [outputs, setOutputs] = useState<EngineOutput[]>([]),
+    [busy, setBusy] = useState(false),
+    [status, setStatus] = useState(''),
+    [error, setError] = useState('');
+  const abort = useRef<AbortController | null>(null),
+    drag = useRef<number | null>(null);
+  useEffect(() => {
+    try {
+      const data = JSON.parse(localStorage.getItem('privatepdf-workflows') || '[]');
+      if (Array.isArray(data))
+        setSaved(
+          data
+            .filter(
+              (w) =>
+                typeof w.name === 'string' &&
+                Array.isArray(w.steps) &&
+                w.steps.every((s: WorkflowStep) => toolById(s.toolId)?.pipelineSupported),
+            )
+            .slice(0, 50),
+        );
+    } catch {}
+    return () => abort.current?.abort();
+  }, []);
+  const persist = (value: SavedWorkflow[]) => {
+    try {
+      localStorage.setItem('privatepdf-workflows', JSON.stringify(value));
+      setSaved(value);
+    } catch {
+      setError('Browser storage is unavailable. Export the workflow instead.');
+    }
+  };
+  useEffect(() => {
+    const clear = () => {
+      abort.current?.abort();
+      setOutputs([]);
+      setStatus('');
+    };
+    window.addEventListener('privatepdf-clear', clear);
+    return () => window.removeEventListener('privatepdf-clear', clear);
+  }, []);
+  function move(index: number, to: number) {
+    setSteps((p) => {
+      if (to < 0 || to >= p.length) return p;
+      const n = [...p],
+        [item] = n.splice(index, 1);
+      n.splice(to, 0, item);
+      return n;
+    });
+  }
+  async function run() {
+    setBusy(true);
+    setError('');
+    setOutputs([]);
+    const controller = new AbortController();
+    abort.current = controller;
+    try {
+      const selected = session.entries.filter((e) => e.selected);
+      if (selected.reduce((n, e) => n + e.file.size, 0) > 200 * 1048576)
+        throw new Error('Select at most 200 MB per workflow.');
+      let current: EngineInput[] = [];
+      for (const e of selected)
+        current.push({
+          name: e.file.name,
+          bytes: new Uint8Array(await e.file.arrayBuffer()),
+          mime: e.file.type,
+        });
+      for (let i = 0; i < steps.length; i++) {
+        if (controller.signal.aborted) throw new DOMException('Workflow cancelled.', 'AbortError');
+        const step = steps[i];
+        setStatus(`Step ${i + 1}/${steps.length}: ${toolById(step.toolId)?.name}`);
+        current = await runJob(step.toolId, current, step.settings, {
+          signal: controller.signal,
+          progress: (p) => setStatus(`Step ${i + 1}/${steps.length}: ${p.stage}`),
+        });
+        setOutputs(current as EngineOutput[]);
+      }
+      setStatus('Workflow complete. Review the final results.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Workflow failed.');
+      setStatus('Last completed step remains available.');
+    } finally {
+      setBusy(false);
+      abort.current = null;
+    }
+  }
+  return (
+    <section className="workspace-drawer" aria-label="Workflow builder">
+      <h2>Reusable workflow</h2>
+      <p>
+        Selected files flow through each step in memory. Save settings explicitly; files and
+        signatures are never saved.
+      </p>
+      <fieldset disabled={busy}>
+        <label className="field">
+          Workflow name
+          <input value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <div className="workflow-toolbar">
+          <label className="field">
+            Add operation
+            <select value={next} onChange={(e) => setNext(e.target.value)}>
+              {candidates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="secondary"
+            disabled={steps.length >= 20}
+            onClick={() => {
+              const t = toolById(next)!;
+              setSteps((p) => [
+                ...p,
+                { id: crypto.randomUUID(), toolId: t.id, settings: settingsFor(t) },
+              ]);
+            }}
+          >
+            Add step
+          </button>
+        </div>
+        <ol className="workflow-steps">
+          {steps.map((s, i) => {
+            const t = toolById(s.toolId)!;
+            return (
+              <li
+                key={s.id}
+                draggable
+                onDragStart={() => {
+                  drag.current = i;
+                }}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (drag.current !== null) move(drag.current, i);
+                  drag.current = null;
+                }}
+              >
+                <div className="step-title">
+                  <strong>
+                    {i + 1}. {t.name}
+                  </strong>
+                  <button
+                    className="text-button"
+                    aria-label={`Move step ${i + 1} up`}
+                    disabled={i === 0}
+                    onClick={() => move(i, i - 1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    className="text-button"
+                    aria-label={`Move step ${i + 1} down`}
+                    disabled={i === steps.length - 1}
+                    onClick={() => move(i, i + 1)}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    className="text-button"
+                    aria-label={`Remove step ${i + 1}`}
+                    onClick={() => setSteps((p) => p.filter((x) => x.id !== s.id))}
+                  >
+                    Remove
+                  </button>
+                </div>
+                <SchemaFields
+                  schema={t.optionsSchema}
+                  value={s.settings}
+                  onChange={(settings) =>
+                    setSteps((p) => p.map((x) => (x.id === s.id ? { ...x, settings } : x)))
+                  }
+                />
+              </li>
+            );
+          })}
+        </ol>
+        <div className="workflow-toolbar">
+          <button
+            className="primary"
+            disabled={!steps.length || !session.entries.some((e) => e.selected)}
+            onClick={run}
+          >
+            Run workflow
+          </button>
+          <button
+            className="secondary"
+            disabled={!steps.length || !name.trim()}
+            onClick={() =>
+              persist(
+                [
+                  ...saved.filter((w) => w.name !== name),
+                  { id: crypto.randomUUID(), name, steps },
+                ].slice(-50),
+              )
+            }
+          >
+            Save workflow locally
+          </button>
+        </div>
+      </fieldset>
+      {busy && (
+        <button className="secondary" onClick={() => abort.current?.abort()}>
+          Cancel workflow
+        </button>
+      )}
+      <p role="status">{status}</p>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {saved.length > 0 && (
+        <div className="saved-workflows">
+          <h3>Saved workflows</h3>
+          {saved.map((w) => (
+            <div key={w.id}>
+              <button
+                className="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setName(w.name);
+                  setSteps(w.steps);
+                }}
+              >
+                {w.name} · {w.steps.length} steps
+              </button>
+              <button
+                className="text-button"
+                disabled={busy}
+                aria-label={`Delete ${w.name}`}
+                onClick={() => persist(saved.filter((s) => s.id !== w.id))}
+              >
+                Delete
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <Results outputs={outputs} />
+    </section>
+  );
+}

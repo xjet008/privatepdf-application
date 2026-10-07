@@ -1,17 +1,19 @@
 {
   "name": "privatepdf",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "postinstall": "node scripts/copy-pdf-assets.mjs",
+    "postinstall": "node scripts/copy-pdf-assets.mjs && node scripts/copy-ocr-assets.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/pdf-engine.test.ts",
-    "test:e2e": "playwright test"
+    "test": "tsx --test tests/*.test.ts",
+    "test:e2e": "playwright test",
+    "docs:tools": "tsx scripts/generate-tool-docs.ts"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
     "docx": "^9.9.0",
     "jszip": "^3.10.2",
     "lucide-react": "^1.52.0",
@@ -19,7 +21,8 @@
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.4.299",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7"
+    "react-dom": "^19.2.7",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
