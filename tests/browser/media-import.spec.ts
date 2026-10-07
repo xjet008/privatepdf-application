@@ -169,3 +169,86 @@ test('privacy center clears both tray files and generated result links', async (
   await expect(page.locator('.tray-file')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Download', exact: true })).toHaveCount(0);
 });
+
+test('clearing the workspace cancels an unfinished file read', async ({ page }) => {
+  await page.evaluate(() => {
+    const state = window as typeof window & {
+      privatePdfReadWaiting?: boolean;
+      privatePdfRelease?: () => Promise<void>;
+    };
+    const original = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function () {
+      state.privatePdfReadWaiting = true;
+      const blob = this;
+      return new Promise<ArrayBuffer>((resolve) => {
+        state.privatePdfRelease = async () => {
+          Blob.prototype.arrayBuffer = original;
+          resolve(await original.call(blob));
+        };
+      });
+    };
+  });
+  await page.getByLabel('Open workspace files', { exact: true }).setInputFiles({
+    name: 'private-note.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('private contents'),
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as typeof window & { privatePdfReadWaiting?: boolean }).privatePdfReadWaiting,
+      ),
+    )
+    .toBe(true);
+  await page.getByRole('button', { name: 'Privacy center', exact: true }).click();
+  await page.getByRole('button', { name: 'Clear workspace', exact: true }).click();
+  await page.evaluate(async () => {
+    await (window as typeof window & { privatePdfRelease?: () => Promise<void> })
+      .privatePdfRelease!();
+  });
+  await expect(page.locator('.file-tray').getByRole('alert')).toContainText(
+    'File import cancelled',
+  );
+  await expect(page.locator('.file-tray')).toContainText('0 files');
+  await expect(page.locator('.tray-file')).toHaveCount(0);
+});
+
+test('clearing the workspace cancels a public URL download before it enters the tray', async ({
+  page,
+}) => {
+  let downloading = false;
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('https://public.example.test/pending.csv', async (route) => {
+    if (route.request().method() === 'GET') {
+      downloading = true;
+      await gate;
+    }
+    await route
+      .fulfill({
+        status: 200,
+        headers: {
+          'access-control-allow-origin': '*',
+          'content-type': 'text/csv',
+          'content-length': '15',
+        },
+        body: route.request().method() === 'HEAD' ? '' : 'name,value\na,1\n',
+      })
+      .catch(() => {});
+  });
+  await page.getByRole('button', { name: 'Import URL', exact: true }).click();
+  await page.getByLabel('Direct file URL').fill('https://public.example.test/pending.csv');
+  await page.getByRole('button', { name: 'Analyze URL', exact: true }).click();
+  await page.getByRole('button', { name: 'Import into workspace' }).click();
+  await expect.poll(() => downloading).toBe(true);
+  await page.getByRole('button', { name: 'Privacy center', exact: true }).click();
+  await page.getByRole('button', { name: 'Clear workspace', exact: true }).click();
+  release();
+  await page.getByRole('button', { name: 'Import URL', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Cancel import', exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Direct file URL')).toHaveValue('');
+  await expect(page.locator('.tray-file')).toHaveCount(0);
+  await expect(page.locator('.file-tray')).toContainText('0 files');
+});

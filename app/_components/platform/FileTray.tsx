@@ -50,8 +50,18 @@ export function FileTray() {
   }, [drawer]);
   useEffect(() => {
     const listener = (event: Event) => setError(String((event as CustomEvent).detail));
+    const clear = () => {
+      importAbort.current?.abort();
+      setResource(null);
+      setUrl('');
+      setError('');
+    };
     window.addEventListener('privatepdf-error', listener);
-    return () => window.removeEventListener('privatepdf-error', listener);
+    window.addEventListener('privatepdf-clear', clear);
+    return () => {
+      window.removeEventListener('privatepdf-error', listener);
+      window.removeEventListener('privatepdf-clear', clear);
+    };
   }, []);
   async function network(action: 'analyze' | 'import') {
     setBusy(true);
@@ -60,8 +70,11 @@ export function FileTray() {
     importAbort.current = controller;
     try {
       if (action === 'analyze') setResource(await analyzeURL(url, controller.signal));
-      else if (resource)
-        await session.add([await importResource(resource, controller.signal)], 'url');
+      else if (resource) {
+        const file = await importResource(resource, controller.signal);
+        if (controller.signal.aborted) throw new DOMException('Import cancelled.', 'AbortError');
+        await session.add([file], 'url');
+      }
     } catch (e) {
       setError(
         e instanceof TypeError
@@ -237,8 +250,8 @@ export function FileTray() {
           <h2>Privacy center</h2>
           <p>
             Files and tool outputs stay in session memory. Closing or reloading clears them. Saved
-            workflow settings, favorites and theme use browser storage. No document content is
-            stored there.
+            workflow settings, favorites and theme use browser storage. Saved workflow settings can
+            include text you explicitly enter; file contents are not stored there.
           </p>
           <p>
             Browser storage used by this origin: {byteSize(storage)}. File processing is local. URL

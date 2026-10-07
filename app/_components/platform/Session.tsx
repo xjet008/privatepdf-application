@@ -26,6 +26,7 @@ export const useSession = () => {
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [entries, setEntries] = useState<WorkspaceFile[]>([]),
     current = useRef<WorkspaceFile[]>([]);
+  const importGeneration = useRef(0);
   const [past, setPast] = useState<string[][]>([]),
     [future, setFuture] = useState<string[][]>([]);
   const commit = useCallback((value: WorkspaceFile[]) => {
@@ -36,12 +37,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     window.dispatchEvent(new CustomEvent('privatepdf-error', { detail: message }));
   const add = useCallback(
     async (files: File[], source: WorkspaceFile['source'] = 'local', parentIds: string[] = []) => {
+      const generation = importGeneration.current;
       if (files.length > 1000) throw new Error('Import at most 1,000 files at a time.');
       const incoming: WorkspaceFile[] = [];
       for (const file of files) {
         if (!file.size) throw new Error(`${file.name} is empty.`);
         if (file.size > 100 * 1048576) throw new Error(`${file.name} exceeds 100 MB.`);
         const header = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
+        if (generation !== importGeneration.current)
+          throw new DOMException('File import cancelled when workspace was cleared.', 'AbortError');
         const type = detectType(header, file.name);
         incoming.push({
           id: crypto.randomUUID(),
@@ -133,6 +137,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             ),
           ),
         clear: () => {
+          importGeneration.current++;
           commit([]);
           setPast([]);
           setFuture([]);
