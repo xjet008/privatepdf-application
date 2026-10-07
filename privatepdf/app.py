@@ -1,6 +1,6 @@
 """
-OfflinePDF — Privacy-first, fully offline PDF & document toolkit.
-100% local processing. Zero data ever leaves your device.
+PrivatePDF — PDF & document toolkit for a local Python installation.
+Processing runs in the Python process; use localhost to keep documents on device.
 Made with Love by JET.
 """
 
@@ -47,46 +47,46 @@ _init_state()
 _IS_DARK = st.session_state["dark_mode"]
 
 if _IS_DARK:
-    _ACCENT         = "#38bdf8"
-    _ACCENT_DARK    = "#0ea5e9"
-    _ACCENT_GLOW    = "rgba(56,189,248,.18)"
-    _TEXT           = "#f1f5f9"
-    _MUTED          = "#94a3b8"
-    _BORDER         = "#1e293b"
-    _CARD           = "#0f172a"
-    _PAGE_BG        = "#020617"
-    _SIDEBAR_BG     = "#080f1f"
-    _BADGE_BG       = "#0c1a2e"
-    _BADGE_BORDER   = "#1e3a5f"
-    _SHA_BG         = "#0f172a"
-    _SHA_TEXT       = "#94a3b8"
+    _ACCENT         = "#b7d5ac"
+    _ACCENT_DARK    = "#8bb681"
+    _ACCENT_GLOW    = "rgba(183,213,172,.18)"
+    _TEXT           = "#e5eadf"
+    _MUTED          = "#a1b2a6"
+    _BORDER         = "#34463a"
+    _CARD           = "#1e2e26"
+    _PAGE_BG        = "#17241f"
+    _SIDEBAR_BG     = "#1e2e26"
+    _BADGE_BG       = "#304437"
+    _BADGE_BORDER   = "#50674e"
+    _SHA_BG         = "#253a2d"
+    _SHA_TEXT       = "#a1b2a6"
 else:
-    _ACCENT         = "#0ea5e9"
-    _ACCENT_DARK    = "#0284c7"
-    _ACCENT_GLOW    = "rgba(14,165,233,.15)"
-    _TEXT           = "#0f172a"
-    _MUTED          = "#64748b"
-    _BORDER         = "#e2e8f0"
-    _CARD           = "#ffffff"
-    _PAGE_BG        = "#f8fafc"
-    _SIDEBAR_BG     = "#ffffff"
-    _BADGE_BG       = "#f0f9ff"
-    _BADGE_BORDER   = "#bae6fd"
-    _SHA_BG         = "#f1f5f9"
-    _SHA_TEXT       = "#334155"
+    _ACCENT         = "#214f40"
+    _ACCENT_DARK    = "#173f35"
+    _ACCENT_GLOW    = "rgba(33,79,64,.15)"
+    _TEXT           = "#253a33"
+    _MUTED          = "#717b73"
+    _BORDER         = "#e4e5dc"
+    _CARD           = "#fffefa"
+    _PAGE_BG        = "#f8f7f3"
+    _SIDEBAR_BG     = "#fffefa"
+    _BADGE_BG       = "#eaf0e7"
+    _BADGE_BORDER   = "#ccd7c8"
+    _SHA_BG         = "#eeeee4"
+    _SHA_TEXT       = "#253a33"
 
 _CSS = f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
 /* ── Base ─────────────────────────────────────────────────────────────────── */
 *, *::before, *::after {{ box-sizing: border-box; }}
 html, body, .stApp {{
-    font-family: 'Inter', system-ui, sans-serif !important;
+    font-family: Arial, Helvetica, sans-serif !important;
     background: {_PAGE_BG} !important;
     color: {_TEXT} !important;
 }}
 #MainMenu, footer, header {{ visibility: hidden; }}
+h1, h2, h3 {{ font-family: Georgia, 'Times New Roman', serif !important; }}
 
 /* ── Sidebar ──────────────────────────────────────────────────────────────── */
 [data-testid="stSidebar"] {{
@@ -444,7 +444,7 @@ def render_sidebar() -> None:
             f'</div>',
             unsafe_allow_html=True,
         )
-        st.caption("100% local · zero uploads · zero telemetry")
+        st.caption("Python processing · run locally for device privacy")
 
         st.markdown('<hr class="sec-div">', unsafe_allow_html=True)
 
@@ -516,10 +516,10 @@ def render_sidebar() -> None:
 def privacy_strip() -> None:
     st.markdown(
         '<div class="privacy-strip">'
-        '<span>🔒 Fully Offline</span>'
-        '<span>✔ No uploads</span>'
+        '<span>🔒 Python processing</span>'
+        '<span>✔ Run locally for device privacy</span>'
         '<span>✔ No tracking</span>'
-        '<span>✔ SHA-256 verified</span>'
+        '<span>✔ SHA-256 fingerprints</span>'
         '</div>',
         unsafe_allow_html=True,
     )
@@ -590,7 +590,7 @@ def _footer() -> None:
     st.markdown(
         f'<div class="app-footer">'
         f'OfflinePDF &nbsp;·&nbsp; Made with love by <strong>JET</strong> &nbsp;·&nbsp; '
-        f'All processing is 100% local — your files never leave this device.<br>'
+        f'Processing runs in Python. Use a local installation to keep files on your device.<br>'
         f'Support the project (BNB / ETH / BASE):<br>'
         f'<span class="donate-addr">0x89E669616DF9a216C32C8608B6B6fa1F427c436e</span>'
         f'</div>',
@@ -1356,7 +1356,7 @@ def tool_ocr() -> None:
     except ImportError:
         paddle_ok = False
     if not paddle_ok:
-        st.error("PaddleOCR is not installed.\n\n```\npip install paddlepaddle paddleocr\n```")
+        st.error("PaddleOCR is not installed. Use: pip install -r privatepdf/requirements-ocr.txt. Models may need downloading before offline use.")
         return
     files = upload_pdf("Upload PDF(s)", multiple=True, key="ocr_up")
     if not files:
@@ -1366,13 +1366,13 @@ def tool_ocr() -> None:
         "Spanish": "es", "Chinese (Simplified)": "ch", "Japanese": "japan", "Korean": "korean",
     }
     c1, c2 = st.columns(2)
-    selected = c1.multiselect("Languages", list(lang_opts.keys()), default=["English"])
+    selected = c1.selectbox("Language model", list(lang_opts.keys()))
     out_mode = c2.radio("Output", ["Searchable PDF", "Plain Text"], horizontal=True)
     if st.button("Run OCR", type="primary"):
         if not selected:
             st.error("Select at least one language.")
             return
-        lang_codes = [lang_opts[l] for l in selected]
+        lang_codes = [lang_opts[selected]]
         results = []
         prog = st.progress(0)
         for i, f in enumerate(files):
@@ -1476,7 +1476,11 @@ def main() -> None:
     render_sidebar()
     active = st.session_state.get("active_tool", "Home")
     renderer = TOOL_RENDERERS.get(active, render_home)
-    renderer()
+    try:
+        renderer()
+    except Exception as error:
+        st.error(f"Unable to process this document: {error}")
+        st.info("Check the file, page selection, and tool settings. Your original file is unchanged.")
 
 
 if __name__ == "__main__":

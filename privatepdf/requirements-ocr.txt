@@ -1,0 +1,3 @@
+# Optional legacy PaddleOCR API used by the desktop toolkit.
+paddlepaddle>=2.6.0,<3
+paddleocr>=2.7.0,<3
