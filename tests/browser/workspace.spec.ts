@@ -49,7 +49,7 @@ test.beforeEach(async ({ page }) => {
 test('classic desktop workspace, search, preferences, and help', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1080 });
   await expect(page.locator('.tool-card')).toHaveCount(23);
-  await page.screenshot({ path: 'test-results/desktop.png', fullPage: true });
+  await page.screenshot({ path: 'test-results/desktop.png', fullPage: false });
   await page.keyboard.press('Control+k');
   await expect(page.getByRole('textbox', { name: 'Search tools' })).toBeFocused();
   await page.getByRole('textbox', { name: 'Search tools' }).fill('invoice');

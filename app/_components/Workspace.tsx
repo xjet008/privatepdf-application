@@ -460,7 +460,7 @@ export default function Workspace() {
       <a className="skip-link" href="#main-content">
         Skip to workspace
       </a>
-      <aside className="sidebar">
+      <aside className="sidebar" aria-label="Tool navigation">
         <button
           className="brand"
           onClick={() => chooseCategory('All tools')}
@@ -1431,7 +1431,7 @@ export default function Workspace() {
                   )}
                 </section>
                 {active === 'invoice' ? (
-                  <aside className="invoice-summary">
+                  <aside className="invoice-summary" aria-label="Invoice summary">
                     <div className="panel-label">INVOICE SUMMARY</div>
                     <Receipt size={35} strokeWidth={1} />
                     <h3>{options.invoiceNumber || 'Your invoice'}</h3>
@@ -1460,7 +1460,7 @@ export default function Workspace() {
                 ) : !noFiles.includes(active) ? (
                   <Preview file={files[0]} />
                 ) : (
-                  <aside className="writing-note">
+                  <aside className="writing-note" aria-label="Writing guide">
                     <BookOpen size={36} strokeWidth={1} />
                     <h3>
                       A little space
