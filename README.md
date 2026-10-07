@@ -1,8 +1,10 @@
-# PrivatePDF 3.0
+# PrivatePDF 3.1
 
 A classic paper-and-ink **local file workspace** for consumers and businesses. Open files once, select compatible tools, review outputs, then continue using them without another upload. The registry generates the actual tool count; see [TOOL_CATALOG.md](TOOL_CATALOG.md) for supported and planned capabilities.
 
 The original 23 PDF tools remain. New shared engines add image transforms and metadata cleanup, text/CSV/JSON, checksums and archives, Office text/properties/media extraction, local English OCR/searchable PDFs/raster redaction, audio-to-WAV operations and video frame export. A persistent session tray, cancellable workers, sequential batch queue with partial success/retry, saved workflows, privacy center and opt-in app caching connect them. No backend processes user files.
+
+Version 3.1 adds 24 operations for **94 implemented tools**: a visual page organizer, a fillable form designer, cropping, N-up and booklet layouts, blank-page creation/insertion, text/image/link overlays, headers/footers, stamps, highlights, link reports, annotation cleanup, word counts, PDF-to-JSON/Markdown/HTML, Markdown/CSV/JSON-to-PDF, scanned-page compression and grayscale PDF. PDF image export also supports verified WebP encoding. Four editable workflow presets cover PDF sharing, folded booklets, CSV reports and smaller photos. See [reference-site upgrade](REFERENCE_SITE_UPGRADE.md) for scope and limitations.
 
 See [format support](FORMAT_SUPPORT_MATRIX.md), [metadata support](METADATA_SUPPORT_MATRIX.md), [privacy model](PRIVACY_MODEL.md), [media architecture](MEDIA_ENGINE_ARCHITECTURE.md) and [roadmap](IMPLEMENTATION_ROADMAP.md). Unsupported formats, advanced codecs and exact Office rendering are not advertised as available. The 500+ vision is an eventual architecture target.
 
@@ -20,13 +22,13 @@ English OCR requires enabling about 7 MB of local model/WASM assets per tool. OC
 
 ## Web tools
 
-| Collection  | Tools                                                                                                                  |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Organize    | Merge, split by chunk size, lossless object optimization, extract pages, remove pages, reorder/duplicate pages, rotate |
-| Convert     | PNG/JPEG to PDF, PDF pages to PNG/JPEG ZIP, selectable text extraction, text-only Word export, paginated text to PDF   |
-| Edit & sign | Diagonal watermarks, signature images, page numbers, A4/Letter resizing                                                |
-| Business    | AcroForm filling, form flattening, continuous Bates numbering across batch files, invoice builder                      |
-| Inspect     | Info/XMP metadata removal or editing, document reports with SHA-256 fingerprints, page text comparison                 |
+| Collection  | Tools                                                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Organize    | Merge, split by chunk size, lossless object optimization, extract pages, remove pages, reorder/duplicate pages, rotate    |
+| Convert     | PNG/JPEG to PDF, PDF pages to PNG/JPEG/WebP ZIP, selectable text extraction, text-only Word export, paginated text to PDF |
+| Edit & sign | Diagonal watermarks, signature images, page numbers, A4/Letter resizing                                                   |
+| Business    | AcroForm filling, form flattening, continuous Bates numbering across batch files, invoice builder                         |
+| Inspect     | Info/XMP metadata removal or editing, document reports with SHA-256 fingerprints, page text comparison                    |
 
 Invoices include business/customer details, issue/due dates, item quantities and prices, currency, tax, notes, and cent-based totals. Long invoices paginate automatically. Form filling supports standard text fields, checkboxes, dropdowns, and single-choice option lists; unsupported fields are preserved.
 
@@ -61,6 +63,10 @@ npm start
 
 - Encrypted PDFs must be unlocked using the Python toolkit before browser editing.
 - Browser optimization repacks objects without downsampling images. Some files cannot get smaller; the original bytes are then returned unchanged.
+- Scanned-page compression is a separate consent-based JPEG raster tool. Grayscale also rasterizes. Both discard selectable text, interactive fields, links, attachments and certified signatures. If compression of the complete naturally ordered document does not get smaller, it returns the original bytes unchanged.
+- Crop changes the visible CropBox; hidden content remains. Highlights and overlays do not redact. The organizer copies pages and can drop document-level forms/bookmarks; flatten filled forms before making a print layout.
+- New form creation supports text, checkbox and dropdown fields on upright pages. Position fields in points from the visible page’s top-left corner. XFA, radio groups, automatic detection and drag-to-place field previews are not implemented.
+- PDF-to-HTML/Markdown/JSON exports selectable text, not a reconstructed document layout. HTML is escaped and contains no scripts or remote resources. Markdown-to-PDF renders a documented basic subset; image/HTML/table layouts are not supported. CSV/JSON/Markdown PDF reports accept at most 1 MB source and 500 output pages.
 - Text extraction and Word conversion require selectable text. Word export does not preserve layouts, tables, or images. Use local OCR for scans.
 - Comparison detects extracted-text changes and added/removed pages, not graphical differences.
 - Sign PDF adds an image. It does not create a certificate-backed digital signature or verify a signer's identity. Editing can invalidate existing signatures.

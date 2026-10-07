@@ -116,8 +116,12 @@ export async function processRendered(
           );
           canvas.width = canvas.height = 0;
           if (!blob) throw new Error('Unable to export this page image.');
+          if (blob.type !== `image/${o.format}`)
+            throw new Error(
+              `Your browser cannot encode ${o.format.toUpperCase()}. Choose PNG or JPEG.`,
+            );
           images.push({
-            name: `page_${String(i + 1).padStart(4, '0')}.${o.format === 'jpeg' ? 'jpg' : 'png'}`,
+            name: `page_${String(i + 1).padStart(4, '0')}.${o.format === 'jpeg' ? 'jpg' : o.format}`,
             bytes: new Uint8Array(await blob.arrayBuffer()),
             mime: `image/${o.format}`,
           });
@@ -128,7 +132,7 @@ export async function processRendered(
         const selected = parsePages(o.pages, doc.numPages);
         if (!selected.some((i) => all[i].trim()))
           throw new Error(
-            'No selectable text was found. Use OCR in the local Python toolkit for scanned pages.',
+            'No selectable text was found. Use Recognize text (OCR) for scanned pages.',
           );
         if (id === 'word') {
           const { Document, Packer, Paragraph, TextRun } = await import('docx');

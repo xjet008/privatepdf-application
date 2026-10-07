@@ -1,6 +1,12 @@
 import { toolById, matchesType } from './registry';
 import { detectType } from '../engines/detection';
-import type { EngineInput, EngineOutput, Settings, EngineContext } from './types';
+import {
+  settingsFor,
+  type EngineInput,
+  type EngineOutput,
+  type Settings,
+  type EngineContext,
+} from './types';
 export async function executeEngine(
   id: string,
   inputs: EngineInput[],
@@ -9,15 +15,21 @@ export async function executeEngine(
 ): Promise<EngineOutput[]> {
   const tool = toolById(id);
   if (!tool) throw new Error('Unknown tool.');
+  settings = { ...settingsFor(tool), ...settings };
+  if (!inputs.length && !tool.noInputRequired) throw new Error('Select compatible files first.');
+  if (tool.singleFileOnly && inputs.length !== 1)
+    throw new Error('Select exactly one PDF for this tool.');
   if (
     inputs.reduce((sum, f) => sum + f.bytes.length, 0) >
-    (tool.engine === 'pdf' ? 100 : 200) * 1048576
+    (['pdf', 'pdf-plus'].includes(tool.engine) ? 100 : 200) * 1048576
   )
     throw new Error(
       'This operation exceeds its combined input memory budget. Select a smaller batch.',
     );
   for (const option of tool.optionsSchema) {
     const value = settings[option.key] ?? option.default;
+    if (option.type === 'number' && option.integer && !Number.isInteger(Number(value)))
+      throw new Error(`${option.label} must be a whole number.`);
     if (
       option.type === 'number' &&
       (!Number.isFinite(Number(value)) ||
@@ -33,7 +45,9 @@ export async function executeEngine(
   for (const f of inputs) {
     if (!f.bytes.length) throw new Error(`${f.name} is empty.`);
     if (f.bytes.length > tool.maxFileSize)
-      throw new Error(`${f.name} exceeds the 100 MB per-file limit.`);
+      throw new Error(
+        `${f.name} exceeds this tool's ${Math.round(tool.maxFileSize / 1048576)} MB per-file limit.`,
+      );
     const mime = detectType(f.bytes, f.name);
     if (!matchesType(mime, tool.inputTypes))
       throw new Error(`${f.name}: detected ${mime} is incompatible with ${tool.name}.`);
@@ -41,6 +55,13 @@ export async function executeEngine(
   }
   const operation = tool.operation;
   switch (tool.engine) {
+    case 'pdf-plus':
+      return (await import('../engines/pdf-plus')).processPdfPlus(
+        operation,
+        inputs,
+        settings,
+        context,
+      );
     case 'data':
       return (await import('../engines/data')).processData(operation, inputs, settings, context);
     case 'file':

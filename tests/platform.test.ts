@@ -17,7 +17,9 @@ test('registry has unique complete definitions and computed counts', () => {
   assert.equal(new Set(productionTools.map((t) => t.id)).size, productionTools.length);
   for (const t of productionTools) {
     assert.equal(t.status, 'Production');
-    assert.ok(t.name && t.engine && t.inputTypes.length && t.outputTypes.length);
+    assert.ok(
+      t.name && t.engine && (t.inputTypes.length || t.noInputRequired) && t.outputTypes.length,
+    );
     assert.equal(new Set(t.optionsSchema.map((o) => o.key)).size, t.optionsSchema.length);
     assert.ok(settingsFor(t));
   }

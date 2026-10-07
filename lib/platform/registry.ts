@@ -1,5 +1,6 @@
 import { tools as pdfTools } from '../catalog';
 import type { ToolDefinition, OptionDefinition, EngineId } from './types';
+import { pdfPlusTools } from './pdf-tool-definitions';
 const text = (key: string, label: string, value = '', hint?: string): OptionDefinition => ({
   key,
   label,
@@ -77,7 +78,7 @@ const pdfSchemas: Record<string, OptionDefinition[]> = {
   ],
   'pdf-images': [
     text('pages', 'Pages'),
-    select('format', 'Format', ['png', 'jpeg']),
+    select('format', 'Format', ['png', 'jpeg', 'webp']),
     { ...number('scale', 'Render scale', 1.5, 0.5, 3), step: 0.5 },
   ],
   text: [text('pages', 'Pages')],
@@ -117,6 +118,7 @@ const legacy: ToolDefinition[] = pdfTools.map((t) => ({
   estimatedMemory: 'One PDF job; up to 100 MB input',
   maxFileSize: 100 * 1048576,
   pipelineSupported: !['invoice', 'text-pdf', 'sign', 'forms', 'images', 'compare'].includes(t.id),
+  noInputRequired: ['invoice', 'text-pdf'].includes(t.id),
 }));
 function tool(
   id: string,
@@ -748,8 +750,25 @@ const extra: ToolDefinition[] = [
     [number('seconds', 'Time (seconds)', 0, 0, 100000)],
   ),
 ];
-const aliases:Record<string,string[]>={merge:['combine documents','join pdf'],compress:['make pdf smaller','reduce file size'], 'image-compress':['make image smaller','reduce photo size'],'metadata-clean':['remove gps','remove personal information','strip exif'],'ocr-text':['read scanned document','scan to text','recognise text'],'ocr-pdf':['searchable scan'],'redact-pdf':['hide sensitive names','remove confidential text'],'csv-deduplicate':['remove duplicate rows'],'image-convert':['jpg png webp converter'],'file-hash':['fingerprint checksum sha256'],'text-clean':['tidy whitespace'],'zip-create':['package files','download archive']};
-export const productionTools = [...legacy, ...extra].map(t=>({...t,keywords:[...t.keywords,t.operation],aliases:aliases[t.id]||t.aliases}));
+const aliases: Record<string, string[]> = {
+  merge: ['combine documents', 'join pdf'],
+  compress: ['make pdf smaller', 'reduce file size'],
+  'image-compress': ['make image smaller', 'reduce photo size'],
+  'metadata-clean': ['remove gps', 'remove personal information', 'strip exif'],
+  'ocr-text': ['read scanned document', 'scan to text', 'recognise text'],
+  'ocr-pdf': ['searchable scan'],
+  'redact-pdf': ['hide sensitive names', 'remove confidential text'],
+  'csv-deduplicate': ['remove duplicate rows'],
+  'image-convert': ['jpg png webp converter'],
+  'file-hash': ['fingerprint checksum sha256'],
+  'text-clean': ['tidy whitespace'],
+  'zip-create': ['package files', 'download archive'],
+};
+export const productionTools = [...legacy, ...extra, ...pdfPlusTools].map((t) => ({
+  ...t,
+  keywords: [...t.keywords, t.operation],
+  aliases: aliases[t.id] || t.aliases,
+}));
 export const toolById = (id: string) => productionTools.find((t) => t.id === id);
 export const categories = [
   'All tools',

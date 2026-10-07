@@ -1,38 +1,195 @@
 @import 'tailwindcss';
 
 /* Compact classic file workspace; the legacy PDF editor keeps its tested controls. */
-.workspace-intro { margin: 28px 0 24px; max-width: 750px; }
-.workspace-intro h1 { font-size: clamp(26px, 3vw, 38px); margin: 6px 0 10px; }
-.workspace-intro p { color: var(--muted); }
-.file-tray { border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 18px; margin: 22px 0; }
-.tray-header,.tray-actions,.workflow-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.tray-header { justify-content: space-between; }
-.tray-header small { display: block; color: var(--muted); }
-.tray-files { display: grid; grid-template-columns: repeat(auto-fill,minmax(220px,1fr)); gap: 8px; margin-top: 16px; max-height: 240px; overflow: auto; }
-.tray-file { display:flex; align-items:center; gap:8px; border:1px solid var(--border); border-radius:6px; padding:8px; min-width:0; }
-.tray-file.selected { background:var(--light-green); border-color:var(--green); }
-.tray-file label { display:flex; align-items:center; gap:8px; min-width:0; flex:1; cursor:pointer; }
-.tray-file label span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.tray-file small { display:block; font-size:10px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; }
-.tray-file input { flex:none; }
-.workspace-drawer { border-top:1px solid var(--border); margin-top:18px; padding-top:18px; }
-.workspace-drawer h2 { font-size:24px; }
-.workspace-drawer p { color:var(--muted); }
-.schema-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:16px 0; }
-.schema-fields .field { margin:0; min-width:0; }
-.schema-fields input[type=checkbox] { width:20px; height:20px; accent-color:var(--green); }
-.workflow-steps { padding:0; list-style:none; }
-.workflow-steps > li { border:1px solid var(--border); padding:14px; border-radius:8px; margin:12px 0; }
-.saved-workflows > div { display:flex; flex-wrap:wrap; gap:12px; margin:8px 0; }
-.job-queue { list-style:none; padding:0; max-height:240px; overflow:auto; }
-.job-queue li { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; border-bottom:1px solid var(--border); padding:8px 0; overflow-wrap:anywhere; }
-.universal-preview { background:var(--surface); padding:20px; border:1px solid var(--border); border-radius:12px; align-self:start; min-width:0; }
-.universal-preview img,.universal-preview video { width:100%; max-height:480px; object-fit:contain; }
-.universal-preview audio { max-width:100%; }
-.universal-preview pre,.results pre { overflow:auto; max-height:400px; white-space:pre-wrap; overflow-wrap:anywhere; }
-progress { width:100%; accent-color:var(--green); }
-@media(min-width:901px) { .sidebar nav { max-height:calc(100vh - 345px); overflow-y:auto; } }
-@media(max-width:650px) { .file-tray { padding:14px; } .tray-actions { gap:8px; } .tray-actions button { min-height:44px; } .schema-fields { grid-template-columns:1fr; } .tray-files { grid-template-columns:1fr; max-height:185px; } .workflow-toolbar { align-items:stretch; } }
+.workspace-intro {
+  margin: 28px 0 24px;
+  max-width: 750px;
+}
+.workspace-intro h1 {
+  font-size: clamp(26px, 3vw, 38px);
+  margin: 6px 0 10px;
+}
+.workspace-intro p {
+  color: var(--muted);
+}
+.file-tray {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 18px;
+  margin: 22px 0;
+}
+.tray-header,
+.tray-actions,
+.workflow-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.tray-header {
+  justify-content: space-between;
+}
+.tray-header small {
+  display: block;
+  color: var(--muted);
+}
+.tray-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+  max-height: 240px;
+  overflow: auto;
+}
+.tray-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  min-width: 0;
+}
+.tray-file.selected {
+  background: var(--light-green);
+  border-color: var(--green);
+}
+.tray-file label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+.tray-file label span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tray-file small {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tray-file input {
+  flex: none;
+}
+.workspace-drawer {
+  border-top: 1px solid var(--border);
+  margin-top: 18px;
+  padding-top: 18px;
+}
+.workspace-drawer h2 {
+  font-size: 24px;
+}
+.workspace-drawer p {
+  color: var(--muted);
+}
+.schema-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 16px 0;
+}
+.schema-fields .field {
+  margin: 0;
+  min-width: 0;
+}
+.schema-fields input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--green);
+}
+.workflow-steps {
+  padding: 0;
+  list-style: none;
+}
+.workflow-steps > li {
+  border: 1px solid var(--border);
+  padding: 14px;
+  border-radius: 8px;
+  margin: 12px 0;
+}
+.saved-workflows > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 8px 0;
+}
+.job-queue {
+  list-style: none;
+  padding: 0;
+  max-height: 240px;
+  overflow: auto;
+}
+.job-queue li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.universal-preview {
+  background: var(--surface);
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  align-self: start;
+  min-width: 0;
+}
+.universal-preview img,
+.universal-preview video {
+  width: 100%;
+  max-height: 480px;
+  object-fit: contain;
+}
+.universal-preview audio {
+  max-width: 100%;
+}
+.universal-preview pre,
+.results pre {
+  overflow: auto;
+  max-height: 400px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+progress {
+  width: 100%;
+  accent-color: var(--green);
+}
+@media (min-width: 901px) {
+  .sidebar nav {
+    max-height: calc(100vh - 345px);
+    overflow-y: auto;
+  }
+}
+@media (max-width: 650px) {
+  .file-tray {
+    padding: 14px;
+  }
+  .tray-actions {
+    gap: 8px;
+  }
+  .tray-actions button {
+    min-height: 44px;
+  }
+  .schema-fields {
+    grid-template-columns: 1fr;
+  }
+  .tray-files {
+    grid-template-columns: 1fr;
+    max-height: 185px;
+  }
+  .workflow-toolbar {
+    align-items: stretch;
+  }
+}
 
 :root {
   --bg: #f8f7f3;
@@ -205,7 +362,6 @@ svg {
 .nav-count {
   margin-left: auto;
   font-size: 10px;
-  opacity: 0.8;
 }
 .nav-divider {
   border-top: 1px solid var(--border);
@@ -1653,5 +1809,75 @@ fieldset {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+.page-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.page-edit-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  min-width: 0;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.page-edit-card strong {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.page-edit-card small {
+  font-size: 11px;
+}
+.page-thumbnail {
+  height: 150px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #eeeae2;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.page-thumbnail img {
+  max-width: 80%;
+  max-height: 80%;
+  object-fit: contain;
+  box-shadow: 0 2px 6px #0002;
+}
+.page-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.page-card-actions button {
+  font-size: 11px;
+  padding: 5px;
+}
+.form-field-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+  margin: 14px 0;
+}
+.form-field-card legend {
+  font-weight: 600;
+  padding: 0 8px;
+}
+.form-designer > p,
+.page-organizer > p {
+  font-size: 13px;
+  line-height: 1.7;
+}
+@media (max-width: 700px) {
+  .page-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .page-thumbnail {
+    height: 130px;
   }
 }

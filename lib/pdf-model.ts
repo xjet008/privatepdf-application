@@ -12,7 +12,7 @@ export type Options = {
   fontSize: number;
   opacity: number;
   pageSize: 'A4' | 'Letter' | 'Original';
-  format: 'png' | 'jpeg';
+  format: 'png' | 'jpeg' | 'webp';
   scale: number;
   title: string;
   author: string;
