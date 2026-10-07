@@ -1,6 +1,6 @@
 """
 PrivatePDF — PDF processing utilities
-All operations are performed locally. No data ever leaves the device.
+Operations run in the Python process. Run the toolkit locally to keep files on your device.
 """
 
 from __future__ import annotations
@@ -8,6 +8,7 @@ from __future__ import annotations
 import io
 import os
 import re
+import secrets
 import struct
 import tempfile
 import zipfile
@@ -31,9 +32,10 @@ def _bytes_to_pdf(data: bytes) -> fitz.Document:
 
 def _doc_to_bytes(doc: fitz.Document) -> bytes:
     """Serialise a fitz document to bytes and close it."""
-    buf = doc.tobytes(garbage=4, deflate=True)
-    doc.close()
-    return buf
+    try:
+        return doc.tobytes(garbage=4, deflate=True)
+    finally:
+        doc.close()
 
 
 def _open_tmp(data: bytes, suffix: str = ".pdf") -> str:
@@ -70,10 +72,12 @@ def split_pdf_by_range(pdf_bytes: bytes, ranges: list[tuple[int, int]]) -> list[
     ranges: list of (start, end) 1-indexed inclusive tuples.
     """
     reader = PdfReader(io.BytesIO(pdf_bytes))
+    if not ranges or any(start < 1 or end < start or end > len(reader.pages) for start, end in ranges):
+        raise ValueError(f"Page ranges must be between 1 and {len(reader.pages)}.")
     results: list[bytes] = []
     for start, end in ranges:
         writer = PdfWriter()
-        for i in range(start - 1, min(end, len(reader.pages))):
+        for i in range(start - 1, end):
             writer.add_page(reader.pages[i])
         buf = io.BytesIO()
         writer.write(buf)
@@ -83,6 +87,8 @@ def split_pdf_by_range(pdf_bytes: bytes, ranges: list[tuple[int, int]]) -> list[
 
 def split_pdf_every_n(pdf_bytes: bytes, n: int) -> list[bytes]:
     """Split PDF into chunks of n pages."""
+    if not isinstance(n, int) or n < 1:
+        raise ValueError("Pages per part must be a positive integer.")
     reader = PdfReader(io.BytesIO(pdf_bytes))
     total = len(reader.pages)
     ranges = [(i + 1, min(i + n, total)) for i in range(0, total, n)]
@@ -110,27 +116,35 @@ def compress_pdf(pdf_bytes: bytes, quality: str = "medium") -> bytes:
     jpg_quality = jpg_map.get(quality, 65)
 
     doc = _bytes_to_pdf(pdf_bytes)
+    processed = set()
     for page in doc:
         img_list = page.get_images(full=True)
         for img_info in img_list:
             xref = img_info[0]
+            # Shared images need one replacement; preserve transparent images.
+            if xref in processed or img_info[1]:
+                continue
+            processed.add(xref)
             try:
                 base_image = doc.extract_image(xref)
                 img_data = base_image["image"]
                 img = Image.open(io.BytesIO(img_data)).convert("RGB")
                 # Downsample
-                max_size = (int(img.width * dpi / 150), int(img.height * dpi / 150))
+                max_size = (max(1, int(img.width * dpi / 150)), max(1, int(img.height * dpi / 150)))
                 if max_size[0] < img.width:
                     img = img.resize(max_size, Image.LANCZOS)
                 out = io.BytesIO()
                 img.save(out, format="JPEG", quality=jpg_quality, optimize=True)
-                doc.update_stream(xref, out.getvalue())
+                # Updating only the stream leaves /Filter, dimensions, and color
+                # space inconsistent. replace_image updates the image dictionary.
+                if len(out.getvalue()) < len(img_data):
+                    page.replace_image(xref, stream=out.getvalue())
             except Exception:
                 pass  # Skip images that can't be processed
 
     buf = doc.tobytes(garbage=4, deflate=True, clean=True)
     doc.close()
-    return buf
+    return buf if len(buf) < len(pdf_bytes) else pdf_bytes
 
 
 # ---------------------------------------------------------------------------
@@ -157,6 +171,9 @@ def rotate_pages(pdf_bytes: bytes, page_indices: list[int], angle: int) -> bytes
 def remove_pages(pdf_bytes: bytes, page_indices: list[int]) -> bytes:
     """Remove pages at given 0-indexed positions."""
     doc = _bytes_to_pdf(pdf_bytes)
+    if any(i < 0 or i >= doc.page_count for i in page_indices) or len(set(page_indices)) >= doc.page_count:
+        doc.close()
+        raise ValueError("Select valid pages and keep at least one page.")
     # Delete in reverse order to preserve indices
     for i in sorted(set(page_indices), reverse=True):
         if 0 <= i < doc.page_count:
@@ -174,6 +191,9 @@ def reorder_pages(pdf_bytes: bytes, new_order: list[int]) -> bytes:
     new_order: list of 0-indexed page numbers in desired output order.
     """
     doc = _bytes_to_pdf(pdf_bytes)
+    if not new_order or any(i < 0 or i >= doc.page_count for i in new_order):
+        doc.close()
+        raise ValueError("Select a nonempty sequence of valid page numbers.")
     doc.select(new_order)
     return _doc_to_bytes(doc)
 
@@ -199,13 +219,15 @@ def add_text_watermark(
         # Build a temporary overlay page for the watermark
         shape = page.new_shape()
         shape.insert_text(
-            point=center,
-            text=text,
+            center,
+            text,
             fontname="helv",
             fontsize=font_size,
             color=color,
-            rotate=angle,
-            morph=(center, fitz.Matrix(1, 0, 0, 1, 0, 0)),
+            # insert_text rotate only accepts quarter turns. Morph supports the
+            # arbitrary diagonal angle selected in the UI.
+            rotate=0,
+            morph=(center, fitz.Matrix(angle)),
             render_mode=0,
             fill_opacity=opacity,
             stroke_opacity=opacity,
@@ -228,7 +250,14 @@ def add_image_watermark(
 ) -> bytes:
     """Overlay an image watermark on every page."""
     doc = _bytes_to_pdf(pdf_bytes)
-    img_tmp = _open_tmp(image_bytes, suffix=".png")
+    # Apply opacity to image alpha in memory; the old code ignored this option.
+    if not 0 <= opacity <= 1 or not 0 < scale <= 1:
+        doc.close()
+        raise ValueError("Use opacity between 0 and 1 and scale greater than 0 up to 1.")
+    image = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+    image.putalpha(image.getchannel("A").point(lambda value: round(value * opacity)))
+    image_buf = io.BytesIO()
+    image.save(image_buf, format="PNG")
 
     for page in doc:
         rect = page.rect
@@ -250,12 +279,8 @@ def add_image_watermark(
             ),
         }
         target = pos_map.get(position, pos_map["center"])
-        page.insert_image(target, filename=img_tmp, overlay=True, keep_proportion=True)
+        page.insert_image(target, stream=image_buf.getvalue(), overlay=True, keep_proportion=True)
 
-    try:
-        os.unlink(img_tmp)
-    except OSError:
-        pass
     return _doc_to_bytes(doc)
 
 
@@ -324,22 +349,22 @@ def protect_pdf(
     allow_copy: bool = False,
 ) -> bytes:
     """Encrypt a PDF with a password."""
-    owner_pwd = owner_password or user_password + "_owner"
-    writer = PdfWriter()
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    for page in reader.pages:
-        writer.add_page(page)
+    if not user_password:
+        raise ValueError("Enter a nonempty password.")
+    owner_pwd = owner_password or secrets.token_urlsafe(32)
+    writer = PdfWriter(clone_from=io.BytesIO(pdf_bytes))
 
     permissions = 0
     if allow_printing:
-        permissions |= 4  # print
+        permissions |= 4 | 2048  # print, including high quality
     if allow_copy:
         permissions |= 16  # copy
 
     writer.encrypt(
         user_password=user_password,
         owner_password=owner_pwd,
-        use_128bit=True,
+        algorithm="AES-256",
+        permissions_flag=permissions,
     )
     buf = io.BytesIO()
     writer.write(buf)
@@ -403,6 +428,7 @@ def strip_metadata(pdf_bytes: bytes) -> bytes:
     """Remove all metadata from PDF."""
     doc = _bytes_to_pdf(pdf_bytes)
     doc.set_metadata({})
+    doc.del_xml_metadata()
     return _doc_to_bytes(doc)
 
 
@@ -468,14 +494,30 @@ def sanitize_pdf(pdf_bytes: bytes) -> bytes:
     """
     doc = _bytes_to_pdf(pdf_bytes)
 
-    # Remove all metadata
-    doc.set_metadata({})
-
-    # Remove JavaScript
-    try:
-        doc.del_xml_metadata()
-    except Exception:
-        pass
+    # del_xml_metadata alone does not remove JavaScript. Use the PDF scrubber
+    # to remove scripts, attachments, hidden text, links, and metadata together.
+    doc.xref_set_key(doc.pdf_catalog(), "OpenAction", "null")
+    names_kind, names_value = doc.xref_get_key(doc.pdf_catalog(), "Names")
+    if names_kind == "xref":
+        doc.xref_set_key(int(names_value.split()[0]), "JavaScript", "null")
+    elif names_kind == "dict":
+        doc.xref_set_key(doc.pdf_catalog(), "Names/JavaScript", "null")
+    for xref in range(1, doc.xref_length()):
+        # scrub blanks script bodies but can retain the document JavaScript
+        # name tree. Remove action entries and name-tree references as well.
+        try:
+            keys = doc.xref_get_keys(xref)
+        except (RuntimeError, ValueError):
+            continue
+        for key in ("JavaScript", "AA"):
+            if key in keys:
+                doc.xref_set_key(xref, key, "null")
+        if "S" in keys and doc.xref_get_key(xref, "S")[1] == "/JavaScript":
+            doc.xref_set_key(xref, "JS", "null")
+            doc.xref_set_key(xref, "S", "null")
+    doc.scrub(attached_files=True, embedded_files=True, javascript=True,
+              metadata=True, xml_metadata=True, hidden_text=True,
+              remove_links=True, reset_fields=False, reset_responses=True)
 
     # Remove all annotations
     for page in doc:
@@ -493,8 +535,8 @@ def sanitize_pdf(pdf_bytes: bytes) -> bytes:
     except Exception:
         pass
 
-    # Garbage collect and re-linearize
-    buf = doc.tobytes(garbage=4, deflate=True, clean=True, linearize=True)
+    # Linearized output is unsupported in recent MuPDF versions.
+    buf = doc.tobytes(garbage=4, deflate=True, clean=True)
     doc.close()
     return buf
 
@@ -615,7 +657,9 @@ def ocr_pdf(pdf_bytes: bytes, languages: list[str] | None = None, output_text: b
             "PaddleOCR is not installed. Run: pip install paddlepaddle paddleocr"
         )
 
-    lang_str = ",".join(languages) if languages else "en"
+    if languages and len(languages) > 1:
+        raise ValueError("Choose one PaddleOCR language model at a time.")
+    lang_str = languages[0] if languages else "en"
     ocr_engine = PaddleOCR(use_angle_cls=True, lang=lang_str, show_log=False)
 
     doc = _bytes_to_pdf(pdf_bytes)
@@ -696,8 +740,15 @@ def compare_pdfs(pdf_bytes_a: bytes, pdf_bytes_b: bytes) -> dict[str, Any]:
             result["metadata_diff"][k] = {"a": va, "b": vb}
 
     # Per-page text comparison
-    min_pages = min(doc_a.page_count, doc_b.page_count)
-    for i in range(min_pages):
+    for i in range(max(doc_a.page_count, doc_b.page_count)):
+        if i >= doc_a.page_count or i >= doc_b.page_count:
+            result["page_diffs"].append({"page": i + 1, "changed": True,
+                                         "status": "added" if i >= doc_a.page_count else "removed",
+                                         "chars_a": 0 if i >= doc_a.page_count else len(doc_a[i].get_text()),
+                                         "chars_b": 0 if i >= doc_b.page_count else len(doc_b[i].get_text()),
+                                         "snippet_a": "" if i >= doc_a.page_count else doc_a[i].get_text()[:300],
+                                         "snippet_b": "" if i >= doc_b.page_count else doc_b[i].get_text()[:300]})
+            continue
         text_a = doc_a[i].get_text("text").strip()
         text_b = doc_b[i].get_text("text").strip()
         if text_a != text_b:
@@ -787,6 +838,26 @@ def images_to_pdf(image_bytes_list: list[bytes], page_size: str = "Fit to image"
 # 21. DOCX → PDF  (LibreOffice with text-only fallback)
 # ---------------------------------------------------------------------------
 
+def _append_text_pages(doc: fitz.Document, text: str, width: float = 595, height: float = 842, font_size: int = 11) -> None:
+    """Paginate text without interpreting insert_textbox's float as a slice index."""
+    page = doc.new_page(width=width, height=height)
+    y = 50
+    for paragraph in text.replace("\r", "").replace("\t", "    ").split("\n"):
+        lines, current = [], ""
+        for char in paragraph:
+            if current and fitz.get_text_length(current + char, fontname="helv", fontsize=font_size) > width - 100:
+                lines.append(current)
+                current = ""
+            current += char
+        lines.append(current)
+        for line in lines:
+            if y > height - 50:
+                page = doc.new_page(width=width, height=height)
+                y = 50
+            page.insert_text((50, y), line, fontsize=font_size, fontname="helv")
+            y += font_size * 1.5
+
+
 def docx_to_pdf(docx_bytes: bytes) -> bytes | None:
     """
     Convert a .docx file to PDF.
@@ -825,23 +896,7 @@ def docx_to_pdf(docx_bytes: bytes) -> bytes | None:
         text = "\n\n".join(paragraphs)
 
         fitz_doc = fitz.open()
-        page = fitz_doc.new_page(width=595, height=842)
-        margin = 50
-        tf = page.insert_textbox(
-            fitz.Rect(margin, margin, 595 - margin, 842 - margin),
-            text,
-            fontsize=11,
-            fontname="helv",
-            color=(0, 0, 0),
-        )
-        # If text overflows, add more pages
-        if tf < 0:
-            remaining = text[-tf:]
-            extra = fitz_doc.new_page(width=595, height=842)
-            extra.insert_textbox(
-                fitz.Rect(margin, margin, 595 - margin, 842 - margin),
-                remaining, fontsize=11, fontname="helv", color=(0, 0, 0),
-            )
+        _append_text_pages(fitz_doc, text)
         buf = fitz_doc.tobytes(garbage=4, deflate=True)
         fitz_doc.close()
         return buf
@@ -873,13 +928,7 @@ def pptx_to_pdf(pptx_bytes: bytes) -> bytes | None:
                             t = para.text.strip()
                             if t:
                                 texts.append(t)
-                page = fitz_doc.new_page(width=720, height=540)
-                margin = 40
-                page.insert_textbox(
-                    fitz.Rect(margin, margin, 720 - margin, 540 - margin),
-                    "\n".join(texts),
-                    fontsize=14, fontname="helv", color=(0, 0, 0),
-                )
+                _append_text_pages(fitz_doc, "\n".join(texts), width=720, height=540, font_size=14)
             buf = fitz_doc.tobytes(garbage=4, deflate=True)
             fitz_doc.close()
             return buf

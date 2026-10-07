@@ -1,0 +1,1538 @@
+'use client';
+
+import {
+  useEffect,
+  useRef,
+  useState,
+  useId,
+  cloneElement,
+  isValidElement,
+  type ReactNode,
+  type ReactElement,
+} from 'react';
+import {
+  ArrowDownToLine,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  BadgeCheck,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  CircleHelp,
+  Combine,
+  Copy,
+  File,
+  Files,
+  FileText,
+  FolderOpen,
+  FormInput,
+  GalleryHorizontalEnd,
+  GripVertical,
+  Hash,
+  ImageIcon,
+  Info,
+  Layers,
+  LayoutGrid,
+  LockKeyhole,
+  Maximize,
+  Menu,
+  Minimize,
+  Moon,
+  PenLine,
+  Plus,
+  Receipt,
+  RotateCw,
+  Scissors,
+  Search,
+  Settings2,
+  ShieldCheck,
+  Stamp,
+  Star,
+  Sun,
+  Trash2,
+  Type,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
+import { categories, tools, toolById, type Category, type ToolId } from '@/lib/catalog';
+import {
+  defaults,
+  invoiceTotals,
+  type Options,
+  type ResultFile,
+  type FormField,
+} from '@/lib/pdf-engine';
+
+const icons: Record<string, LucideIcon> = {
+  combine: Combine,
+  scissors: Scissors,
+  minimize: Minimize,
+  files: Files,
+  trash: Trash2,
+  order: GripVertical,
+  rotate: RotateCw,
+  image: ImageIcon,
+  gallery: GalleryHorizontalEnd,
+  text: FileText,
+  file: File,
+  type: Type,
+  stamp: Stamp,
+  pen: PenLine,
+  hash: Hash,
+  expand: Maximize,
+  form: FormInput,
+  layers: Layers,
+  badge: BadgeCheck,
+  receipt: Receipt,
+  settings: Settings2,
+  info: Info,
+  compare: Copy,
+};
+const size = (bytes: number) =>
+  bytes < 1024
+    ? `${bytes} B`
+    : bytes < 1048576
+      ? `${(bytes / 1024).toFixed(1)} KB`
+      : `${(bytes / 1048576).toFixed(1)} MB`;
+const noFiles = ['invoice', 'text-pdf'];
+const pageTools = [
+  'extract',
+  'remove',
+  'reorder',
+  'rotate',
+  'watermark',
+  'numbers',
+  'bates',
+  'pdf-images',
+  'text',
+  'word',
+];
+type History = { tool: string; outputs: number; time: string };
+function Icon({ name, ...props }: { name: string; size?: number; className?: string }) {
+  const I = icons[name] || FileText;
+  return <I {...props} aria-hidden="true" />;
+}
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {isValidElement(children)
+        ? cloneElement(children as ReactElement<{ id: string; 'aria-describedby'?: string }>, {
+            id,
+            'aria-describedby': hint ? `${id}-hint` : undefined,
+          })
+        : children}
+      {hint && <small id={`${id}-hint`}>{hint}</small>}
+    </div>
+  );
+}
+function NumberField({
+  label,
+  value,
+  onChange,
+  min = 0,
+  max,
+  step = 1,
+}: {
+  label: string;
+  value: number;
+  onChange: (n: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+}) {
+  return (
+    <Field label={label}>
+      <input
+        type="number"
+        value={Number.isFinite(value) ? value : ''}
+        min={min}
+        max={max}
+        step={step}
+        onChange={(e) => onChange(e.target.valueAsNumber)}
+      />
+    </Field>
+  );
+}
+
+function Preview({ file }: { file?: File }) {
+  const [src, setSrc] = useState(''),
+    [page, setPage] = useState(1),
+    [count, setCount] = useState(0),
+    [error, setError] = useState('');
+  useEffect(() => {
+    setPage(1);
+    setCount(0);
+  }, [file]);
+  useEffect(() => {
+    let canceled = false,
+      url = '',
+      document: import('pdfjs-dist').PDFDocumentProxy | undefined;
+    setSrc('');
+    setError('');
+    if (!file) return;
+    (async () => {
+      if (!/\.pdf$/i.test(file.name)) {
+        url = URL.createObjectURL(file);
+        if (!canceled) setSrc(url);
+        return;
+      }
+      const { openRendered, renderPage } = await import('@/lib/pdf-renderer');
+      document = await openRendered(new Uint8Array(await file.arrayBuffer()));
+      if (canceled) return;
+      setCount(document.numPages);
+      const canvas = await renderPage(document, Math.min(page, document.numPages), 0.55);
+      const image = canvas.toDataURL('image/png');
+      canvas.width = canvas.height = 0;
+      if (!canceled) setSrc(image);
+    })()
+      .catch(() => {
+        if (!canceled)
+          setError('Preview unavailable. Valid unencrypted PDFs can still be processed.');
+      })
+      .finally(() => document?.loadingTask.destroy());
+    return () => {
+      canceled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [file, page]);
+  return (
+    <div className="preview-panel">
+      <div className="panel-label">
+        <span>DOCUMENT PREVIEW</span>
+        <BookOpen size={15} />
+      </div>
+      <div className="preview-sheet">
+        {src ? (
+          <img src={src} alt={`${file?.name}, page ${page}`} />
+        ) : (
+          <div className="preview-empty">
+            <FileText size={38} strokeWidth={1} />
+            <p>{error || (file ? 'Preparing preview…' : 'Your document will appear here')}</p>
+          </div>
+        )}
+      </div>
+      {count > 0 && (
+        <div className="pagination">
+          <button
+            aria-label="Previous page"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => p - 1)}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <span>
+            Page {Math.min(page, count)} of {count}
+          </span>
+          <button
+            aria-label="Next page"
+            disabled={page >= count}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      )}
+      <p className="caption">Preview of the original document.</p>
+    </div>
+  );
+}
+
+export default function Workspace() {
+  const [category, setCategory] = useState<Category>('All tools');
+  const [query, setQuery] = useState(''),
+    [favoritesOnly, setFavoritesOnly] = useState(false),
+    [favorites, setFavorites] = useState<string[]>([]);
+  const [active, setActive] = useState<ToolId | null>(null),
+    [files, setFiles] = useState<File[]>([]);
+  const [options, setOptions] = useState<Options>({
+    ...defaults,
+    items: defaults.items.map((i) => ({ ...i })),
+  });
+  const [results, setResults] = useState<(ResultFile & { url: string })[]>([]),
+    [fields, setFields] = useState<FormField[]>([]);
+  const [busy, setBusy] = useState(false),
+    [status, setStatus] = useState(''),
+    [error, setError] = useState('');
+  const [history, setHistory] = useState<History[]>([]),
+    [dark, setDark] = useState(false),
+    [dragging, setDragging] = useState(false);
+  const input = useRef<HTMLInputElement>(null),
+    search = useRef<HTMLInputElement>(null),
+    help = useRef<HTMLDialogElement>(null),
+    title = useRef<HTMLHeadingElement>(null);
+  const fileVersion = useRef(0),
+    resultUrls = useRef<string[]>([]);
+  const tool = active ? toolById(active) : undefined;
+  const patch = <K extends keyof Options>(key: K, value: Options[K]) =>
+    setOptions((o) => ({ ...o, [key]: value }));
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('privatepdf-favorites') || '[]');
+      if (Array.isArray(saved))
+        setFavorites(saved.filter((id: unknown) => typeof id === 'string' && toolById(id)));
+      const theme = localStorage.getItem('privatepdf-theme') === 'dark';
+      setDark(theme);
+      document.documentElement.dataset.theme = theme ? 'dark' : 'light';
+    } catch {
+      /* Preferences are optional in restricted browsers. */
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'k') {
+        event.preventDefault();
+        search.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      resultUrls.current.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, []);
+  function toggleTheme() {
+    const next = !dark;
+    setDark(next);
+    document.documentElement.dataset.theme = next ? 'dark' : 'light';
+    try {
+      localStorage.setItem('privatepdf-theme', next ? 'dark' : 'light');
+    } catch {}
+  }
+  function toggleFavorite(id: string) {
+    setFavorites((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        localStorage.setItem('privatepdf-favorites', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }
+  function clearResults() {
+    resultUrls.current.forEach((url) => URL.revokeObjectURL(url));
+    resultUrls.current = [];
+    setResults([]);
+    setStatus('');
+  }
+  function openTool(id: ToolId | null) {
+    if (busy) return;
+    fileVersion.current++;
+    clearResults();
+    setError('');
+    setFiles([]);
+    setFields([]);
+    setActive(id);
+    setOptions({
+      ...defaults,
+      text: id === 'text-pdf' ? '' : defaults.text,
+      issueDate: new Date().toLocaleDateString('en-CA'),
+      items: defaults.items.map((i) => ({ ...i })),
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    requestAnimationFrame(() => title.current?.focus());
+  }
+  function chooseCategory(next: Category, starred = false) {
+    if (busy) return;
+    openTool(null);
+    setCategory(next);
+    setFavoritesOnly(starred);
+    setQuery('');
+  }
+  function addFiles(incoming: File[]) {
+    setError('');
+    clearResults();
+    const allowed = active === 'images' ? /\.(png|jpe?g)$/i : /\.pdf$/i;
+    if (incoming.some((f) => !allowed.test(f.name) || f.size === 0)) {
+      setError(
+        active === 'images' ? 'Choose nonempty PNG or JPEG images.' : 'Choose nonempty PDF files.',
+      );
+      return;
+    }
+    if (
+      [...files, ...incoming].length > 30 ||
+      [...files, ...incoming].reduce((s, f) => s + f.size, 0) > 100 * 1048576
+    ) {
+      setError(
+        'Use up to 30 files and 100 MB per batch. For larger jobs, use the local Python toolkit.',
+      );
+      return;
+    }
+    if (active === 'forms' && files.length + incoming.length > 1) {
+      setError('Fill one form at a time.');
+      return;
+    }
+    if (active === 'compare' && files.length + incoming.length > 2) {
+      setError('Comparison requires exactly two PDFs.');
+      return;
+    }
+    const next = [...files, ...incoming];
+    setFiles(next);
+    fileVersion.current++;
+    if (active === 'forms' && next.length) {
+      const version = fileVersion.current;
+      import('@/lib/pdf-engine')
+        .then(async ({ inspectForms }) => {
+          const list = await inspectForms(new Uint8Array(await next[0].arrayBuffer()));
+          if (version !== fileVersion.current) return;
+          setFields(list);
+          patch('fields', Object.fromEntries(list.map((f) => [f.name, f.value])));
+          if (!list.length) setError('This PDF has no standard fillable form fields.');
+        })
+        .catch(() => {
+          if (version === fileVersion.current)
+            setError('Unable to read form fields. Choose a valid unencrypted PDF.');
+        });
+    }
+  }
+  async function run() {
+    if (!active || busy) return;
+    setBusy(true);
+    setError('');
+    clearResults();
+    setStatus('Preparing your files…');
+    try {
+      const { processPdf } = await import('@/lib/pdf-engine');
+      const inputs = await Promise.all(
+        files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })),
+      );
+      const output = await processPdf(active, inputs, options, setStatus);
+      const downloadable = output.map((result) => ({
+        ...result,
+        url: URL.createObjectURL(
+          new Blob([Uint8Array.from(result.bytes).buffer], { type: result.mime }),
+        ),
+      }));
+      resultUrls.current = downloadable.map((r) => r.url);
+      setResults(downloadable);
+      setStatus('Your documents are ready.');
+      setHistory((h) =>
+        [
+          {
+            tool: tool?.name || active,
+            outputs: output.length,
+            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          },
+          ...h,
+        ].slice(0, 8),
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong. Try another file.');
+      setStatus('');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function downloadBundle() {
+    setBusy(true);
+    setError('');
+    try {
+      const { zipResults } = await import('@/lib/pdf-engine'),
+        result = await zipResults(results);
+      const url = URL.createObjectURL(
+        new Blob([Uint8Array.from(result.bytes).buffer], { type: result.mime }),
+      );
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = result.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setError('Unable to create a ZIP. Download the files individually.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const filtered = tools.filter(
+    (t) =>
+      (category === 'All tools' || t.category === category) &&
+      (!favoritesOnly || favorites.includes(t.id)) &&
+      `${t.name} ${t.description} ${t.category}`.toLowerCase().includes(query.toLowerCase()),
+  );
+  let totals = { subtotal: 0, tax: 0, total: 0 };
+  try {
+    totals = invoiceTotals(options.items, options.tax);
+  } catch {}
+
+  return (
+    <div className="workspace">
+      <a className="skip-link" href="#main-content">
+        Skip to workspace
+      </a>
+      <aside className="sidebar">
+        <button
+          className="brand"
+          onClick={() => chooseCategory('All tools')}
+          disabled={busy}
+          aria-label="PrivatePDF home"
+        >
+          <span className="brand-icon">
+            <BookOpen size={23} strokeWidth={1.5} />
+          </span>
+          <span>
+            Private<span className="brand-pdf">PDF</span>
+            <small>THE DOCUMENT WORKSPACE</small>
+          </span>
+        </button>
+        <div className="workspace-label">YOUR WORKSPACE</div>
+        <nav aria-label="Tool categories">
+          <button
+            className={
+              !active && category === 'All tools' && !favoritesOnly
+                ? 'nav-item selected'
+                : 'nav-item'
+            }
+            onClick={() => chooseCategory('All tools')}
+            disabled={busy}
+          >
+            <LayoutGrid size={18} />
+            All tools<span className="nav-count">{tools.length}</span>
+          </button>
+          <button
+            className={favoritesOnly && !active ? 'nav-item selected' : 'nav-item'}
+            onClick={() => chooseCategory('All tools', true)}
+            disabled={busy}
+          >
+            <Star size={18} />
+            Favorites<span className="nav-count">{favorites.length}</span>
+          </button>
+          <div className="nav-divider" />
+          {categories.slice(1).map((c, i) => (
+            <button
+              key={c}
+              className={!active && category === c ? 'nav-item selected' : 'nav-item'}
+              onClick={() => chooseCategory(c)}
+              disabled={busy}
+            >
+              <Icon name={['files', 'rotate', 'pen', 'receipt', 'info'][i]} size={18} />
+              {c}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="local-card">
+            <ShieldCheck size={21} />
+            <strong>Yours. Always.</strong>
+            <p>File processing happens in your browser. Your documents stay with you.</p>
+            <span>
+              <span className="live-dot" /> LOCAL PROCESSING
+            </span>
+          </div>
+          <button className="nav-item" onClick={() => help.current?.showModal()}>
+            <CircleHelp size={18} />
+            Help & privacy
+          </button>
+          <div className="made-by">
+            Made with care by JET <span>v2.0</span>
+          </div>
+        </div>
+      </aside>
+      <div className="main-shell">
+        <header className="topbar">
+          <div className="breadcrumb">
+            <span>Workspace</span>
+            <ChevronRight size={13} />
+            <strong>{tool?.name || (favoritesOnly ? 'Favorites' : category)}</strong>
+          </div>
+          <div className="topbar-actions">
+            <span className="private-badge">
+              <LockKeyhole size={12} />
+              Private by design
+            </span>
+            <button
+              className="icon-button"
+              aria-label={dark ? 'Use light theme' : 'Use dark theme'}
+              onClick={toggleTheme}
+            >
+              {dark ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+            <button
+              className="icon-button"
+              aria-label="Open help"
+              onClick={() => help.current?.showModal()}
+            >
+              <CircleHelp size={18} />
+            </button>
+            <span className="avatar" title="Local workspace">
+              P
+            </span>
+          </div>
+        </header>
+        <main id="main-content">
+          {!active ? (
+            <>
+              <section className="hero">
+                <div className="hero-copy">
+                  <div className="eyebrow">
+                    <span /> A LITTLE ORDER. A LOT OF POSSIBILITY.
+                  </div>
+                  <h1 ref={title} tabIndex={-1}>
+                    Good documents.
+                    <br />
+                    <em>Great peace of mind.</em>
+                  </h1>
+                  <p>
+                    From the everyday to the important, give your documents
+                    <br className="desktop-break" /> the care they deserve. All your PDF tools,
+                    privately in one place.
+                  </p>
+                  <button className="primary" onClick={() => openTool('merge')}>
+                    Start with a document <ArrowRight size={16} />
+                  </button>
+                  <div className="hero-notes">
+                    <span>
+                      <Check size={13} /> No uploads
+                    </span>
+                    <span>
+                      <Check size={13} /> No sign-up
+                    </span>
+                    <span>
+                      <Check size={13} /> Free to use
+                    </span>
+                  </div>
+                </div>
+                <div className="hero-art" aria-hidden="true">
+                  <div className="orbit orbit-one" />
+                  <div className="orbit orbit-two" />
+                  <span className="art-spark">✧</span>
+                  <div className="paper paper-back">
+                    <div />
+                    <div />
+                    <div />
+                  </div>
+                  <div className="paper paper-front">
+                    <div className="paper-top">
+                      <BookOpen size={20} />
+                      <span>
+                        PRIVATEPDF
+                        <br />
+                        <small>DOCUMENT NO. 001</small>
+                      </span>
+                    </div>
+                    <div className="paper-line wide" />
+                    <div className="paper-line" />
+                    <div className="paper-rule" />
+                    <div className="paper-title">
+                      A fresh page.
+                      <br />A clearer day.
+                    </div>
+                    <div className="paper-line wide" />
+                    <div className="paper-line wide" />
+                    <div className="paper-line" />
+                    <div className="paper-seal">
+                      <ShieldCheck size={20} />
+                      <span>KEPT PRIVATE</span>
+                    </div>
+                  </div>
+                  <div className="art-label">
+                    <span className="live-dot" /> Right here, on your device.
+                  </div>
+                </div>
+              </section>
+              <div className="trust-strip">
+                <span>
+                  <ShieldCheck size={16} /> Your files never leave this browser
+                </span>
+                <span>
+                  <Layers size={16} /> Built for life & business
+                </span>
+                <span>
+                  <BadgeCheck size={16} /> Originals stay untouched
+                </span>
+              </div>
+              <section className="tool-library">
+                <div className="library-heading">
+                  <div>
+                    <div className="eyebrow">THE TOOL COLLECTION</div>
+                    <h2>
+                      {favoritesOnly
+                        ? 'Your favorites'
+                        : category === 'All tools'
+                          ? 'A tool for every chapter.'
+                          : category}
+                    </h2>
+                  </div>
+                  <label className="search">
+                    <Search size={17} />
+                    <input
+                      ref={search}
+                      aria-label="Search tools"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder="Find a tool…"
+                    />
+                    <kbd>Ctrl K</kbd>
+                  </label>
+                </div>
+                <div className="filters" role="group" aria-label="Filter tools">
+                  {categories.map((c) => (
+                    <button
+                      key={c}
+                      className={category === c ? 'filter active' : 'filter'}
+                      onClick={() => {
+                        setCategory(c);
+                        setFavoritesOnly(false);
+                      }}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+                <div className="tool-grid">
+                  {filtered.map((t) => (
+                    <article className="tool-card" key={t.id}>
+                      <button className="tool-open" onClick={() => openTool(t.id)}>
+                        <div className="card-top">
+                          <span
+                            className={`tool-icon tone-${t.category.split(' ')[0].toLowerCase()}`}
+                          >
+                            <Icon name={t.icon} size={23} />
+                          </span>
+                          {'featured' in t && <span className="popular">ESSENTIAL</span>}
+                        </div>
+                        <h3>{t.name}</h3>
+                        <p>{t.description}</p>
+                        <div className="card-bottom">
+                          <span>{t.category}</span>
+                          <ArrowRight size={16} />
+                        </div>
+                      </button>
+                      <button
+                        className={`favorite ${favorites.includes(t.id) ? 'is-favorite' : ''}`}
+                        onClick={() => toggleFavorite(t.id)}
+                        aria-label={`${favorites.includes(t.id) ? 'Remove' : 'Add'} ${t.name} ${favorites.includes(t.id) ? 'from' : 'to'} favorites`}
+                        aria-pressed={favorites.includes(t.id)}
+                      >
+                        <Star size={15} fill={favorites.includes(t.id) ? 'currentColor' : 'none'} />
+                      </button>
+                    </article>
+                  ))}
+                </div>
+                {!filtered.length && (
+                  <div className="empty-state">
+                    <Search size={28} />
+                    <h3>{favoritesOnly ? 'Keep your go-to tools close.' : 'No tools found.'}</h3>
+                    <p>
+                      {favoritesOnly
+                        ? 'Select the star on a tool to add it here.'
+                        : 'Try a different search or category.'}
+                    </p>
+                    <button
+                      className="secondary"
+                      onClick={() => {
+                        setQuery('');
+                        setCategory('All tools');
+                        setFavoritesOnly(false);
+                      }}
+                    >
+                      Show all tools
+                    </button>
+                  </div>
+                )}
+              </section>
+              <section className="business-banner">
+                <span className="business-icon">
+                  <Receipt size={26} />
+                </span>
+                <div>
+                  <div className="eyebrow">A BETTER WORKDAY</div>
+                  <h3>Small details. Professional results.</h3>
+                  <p>
+                    Build invoices, complete forms, and give every document a consistent finish.
+                  </p>
+                </div>
+                <button className="secondary" onClick={() => chooseCategory('Business')}>
+                  Explore business tools <ArrowRight size={15} />
+                </button>
+              </section>
+              {history.length > 0 && (
+                <section className="history">
+                  <div className="library-heading">
+                    <h2>This session</h2>
+                    <button className="text-button" onClick={() => setHistory([])}>
+                      Clear activity
+                    </button>
+                  </div>
+                  {history.map((h, i) => (
+                    <div className="history-row" key={i}>
+                      <CheckCircle2 size={17} />
+                      <strong>{h.tool}</strong>
+                      <span>
+                        {h.outputs} output{h.outputs === 1 ? '' : 's'}
+                      </span>
+                      <time>{h.time}</time>
+                    </div>
+                  ))}
+                  <p className="caption">
+                    Activity clears when you reload. File contents and names are never saved to
+                    browser storage.
+                  </p>
+                </section>
+              )}
+            </>
+          ) : (
+            <>
+              <button className="back-link" onClick={() => openTool(null)} disabled={busy}>
+                <ArrowLeft size={16} /> Back to all tools
+              </button>
+              <div className="editor-heading">
+                <span className="tool-icon">
+                  <Icon name={tool!.icon} size={26} />
+                </span>
+                <div>
+                  <div className="eyebrow">{tool!.category}</div>
+                  <h1 ref={title} tabIndex={-1}>
+                    {tool!.name}
+                  </h1>
+                  <p>{tool!.description}</p>
+                </div>
+                <button
+                  className="icon-button favorite-heading"
+                  onClick={() => toggleFavorite(active)}
+                  aria-label="Toggle favorite"
+                  aria-pressed={favorites.includes(active)}
+                >
+                  <Star size={20} fill={favorites.includes(active) ? 'currentColor' : 'none'} />
+                </button>
+              </div>
+              <div className={`editor-layout ${noFiles.includes(active) ? 'creation-layout' : ''}`}>
+                <section className="editor-panel">
+                  <fieldset disabled={busy}>
+                    {!noFiles.includes(active) && (
+                      <>
+                        <div className="step-title">
+                          <span>01</span>
+                          <h2>Choose your documents</h2>
+                          <small>
+                            {active === 'images' ? 'PNG / JPG' : 'PDF'} · 100 MB per batch
+                          </small>
+                        </div>
+                        <div
+                          className={`dropzone ${dragging ? 'dragging' : ''}`}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (!busy) setDragging(true);
+                          }}
+                          onDragLeave={() => setDragging(false)}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            setDragging(false);
+                            if (!busy) addFiles(Array.from(e.dataTransfer.files));
+                          }}
+                        >
+                          <span className="upload-icon">
+                            <FolderOpen size={28} strokeWidth={1.4} />
+                          </span>
+                          <h3>Give your documents a place to land.</h3>
+                          <p>Drag files here, or choose them from your device.</p>
+                          <button className="primary" onClick={() => input.current?.click()}>
+                            <Plus size={16} /> Choose {active === 'images' ? 'images' : 'PDF files'}
+                          </button>
+                          <input
+                            ref={input}
+                            type="file"
+                            aria-label="Choose documents"
+                            accept={active === 'images' ? '.png,.jpg,.jpeg' : '.pdf'}
+                            multiple={active !== 'forms'}
+                            hidden
+                            onChange={(e) => {
+                              addFiles(Array.from(e.target.files || []));
+                              e.target.value = '';
+                            }}
+                          />
+                        </div>
+                        {files.length > 0 && (
+                          <div className="file-list">
+                            {files.map((f, i) => (
+                              <div className="file-row" key={`${i}-${f.name}`}>
+                                <FileText size={20} />
+                                <div>
+                                  <strong>{f.name}</strong>
+                                  <small>{size(f.size)}</small>
+                                </div>
+                                <button
+                                  className="icon-button"
+                                  aria-label={`Move ${f.name} up`}
+                                  disabled={i === 0}
+                                  onClick={() =>
+                                    setFiles((prev) => {
+                                      const next = [...prev];
+                                      [next[i - 1], next[i]] = [next[i], next[i - 1]];
+                                      clearResults();
+                                      return next;
+                                    })
+                                  }
+                                >
+                                  <ArrowUp size={15} />
+                                </button>
+                                <button
+                                  className="icon-button"
+                                  aria-label={`Remove ${f.name}`}
+                                  onClick={() => {
+                                    fileVersion.current++;
+                                    setFiles((prev) => prev.filter((_, n) => n !== i));
+                                    setFields([]);
+                                    patch('fields', {});
+                                    clearResults();
+                                  }}
+                                >
+                                  <X size={17} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <p className="caption">
+                          {active === 'merge' || active === 'images'
+                            ? 'Files are combined in the listed order. Use the arrows to arrange them.'
+                            : active === 'compare'
+                              ? 'First file: original. Second file: revised version.'
+                              : active === 'forms'
+                                ? 'Choose one PDF to inspect its form fields.'
+                                : 'Select multiple PDFs to apply the same settings as a batch.'}
+                        </p>
+                      </>
+                    )}
+                    <div className="step-title">
+                      <span>{noFiles.includes(active) ? '01' : '02'}</span>
+                      <h2>{active === 'invoice' ? 'The invoice details' : 'Make it yours'}</h2>
+                    </div>
+                    <div className="settings-grid">
+                      {pageTools.includes(active) && (
+                        <Field
+                          label={
+                            active === 'remove'
+                              ? 'Pages to remove'
+                              : active === 'reorder'
+                                ? 'Page sequence'
+                                : 'Pages'
+                          }
+                          hint={
+                            active === 'reorder'
+                              ? 'For example: 3, 1-2, 3. Repeated pages are allowed.'
+                              : active === 'remove'
+                                ? 'For example: 2, 4-6. Keep at least one page.'
+                                : 'Leave blank for all pages. For example: 1, 3-5.'
+                          }
+                        >
+                          <input
+                            value={options.pages}
+                            onChange={(e) => patch('pages', e.target.value)}
+                            placeholder={active === 'remove' ? 'e.g. 2, 4-6' : 'All pages'}
+                          />
+                        </Field>
+                      )}
+                      {active === 'split' && (
+                        <NumberField
+                          label="Pages in each part"
+                          min={1}
+                          value={options.chunk}
+                          onChange={(n) => patch('chunk', n)}
+                        />
+                      )}
+                      {active === 'rotate' && (
+                        <Field label="Rotation">
+                          <select
+                            value={options.angle}
+                            onChange={(e) => patch('angle', Number(e.target.value))}
+                          >
+                            <option value={90}>90° clockwise</option>
+                            <option value={180}>180°</option>
+                            <option value={270}>270° clockwise</option>
+                          </select>
+                        </Field>
+                      )}
+                      {['images', 'resize', 'text-pdf', 'invoice'].includes(active) && (
+                        <Field label="Paper size">
+                          <select
+                            value={options.pageSize}
+                            onChange={(e) =>
+                              patch('pageSize', e.target.value as Options['pageSize'])
+                            }
+                          >
+                            <option>A4</option>
+                            <option>Letter</option>
+                            {active === 'images' && <option value="Original">Fit to image</option>}
+                          </select>
+                        </Field>
+                      )}
+                      {active === 'watermark' && (
+                        <>
+                          <Field label="Watermark text">
+                            <input
+                              value={options.text}
+                              maxLength={100}
+                              onChange={(e) => patch('text', e.target.value)}
+                            />
+                          </Field>
+                          <NumberField
+                            label="Font size"
+                            min={6}
+                            max={120}
+                            value={options.fontSize}
+                            onChange={(n) => patch('fontSize', n)}
+                          />
+                          <Field label={`Opacity · ${Math.round(options.opacity * 100)}%`}>
+                            <input
+                              type="range"
+                              min={0.05}
+                              max={0.7}
+                              step={0.05}
+                              value={options.opacity}
+                              onChange={(e) => patch('opacity', Number(e.target.value))}
+                            />
+                          </Field>
+                        </>
+                      )}
+                      {['numbers', 'bates'].includes(active) && (
+                        <>
+                          <Field label="Prefix">
+                            <input
+                              value={options.prefix}
+                              maxLength={40}
+                              onChange={(e) => patch('prefix', e.target.value)}
+                              placeholder={active === 'bates' ? 'CASE-' : 'Page '}
+                            />
+                          </Field>
+                          <NumberField
+                            label="Starting number"
+                            min={0}
+                            value={options.start}
+                            onChange={(n) => patch('start', n)}
+                          />
+                          {active === 'bates' && (
+                            <NumberField
+                              label="Number of digits"
+                              min={1}
+                              max={12}
+                              value={options.padding}
+                              onChange={(n) => patch('padding', n)}
+                            />
+                          )}
+                          <Field label="Footer alignment">
+                            <select
+                              value={options.position}
+                              onChange={(e) =>
+                                patch('position', e.target.value as Options['position'])
+                              }
+                            >
+                              <option value="center">Center</option>
+                              <option value="left">Left</option>
+                              <option value="right">Right</option>
+                            </select>
+                          </Field>
+                        </>
+                      )}
+                      {active === 'pdf-images' && (
+                        <>
+                          <Field label="Image format">
+                            <select
+                              value={options.format}
+                              onChange={(e) => patch('format', e.target.value as Options['format'])}
+                            >
+                              <option value="png">PNG</option>
+                              <option value="jpeg">JPEG</option>
+                            </select>
+                          </Field>
+                          <Field label="Resolution">
+                            <select
+                              value={options.scale}
+                              onChange={(e) => patch('scale', Number(e.target.value))}
+                            >
+                              <option value={1}>72 DPI · screen</option>
+                              <option value={1.5}>108 DPI · balanced</option>
+                              <option value={2}>144 DPI · detailed</option>
+                              <option value={3}>216 DPI · print</option>
+                            </select>
+                          </Field>
+                        </>
+                      )}
+                      {active === 'metadata' && (
+                        <>
+                          <label className="checkbox full">
+                            <input
+                              type="checkbox"
+                              checked={options.clearMetadata}
+                              onChange={(e) => patch('clearMetadata', e.target.checked)}
+                            />
+                            Remove document metadata (Info & XMP)
+                          </label>
+                          {!options.clearMetadata && (
+                            <>
+                              <Field label="Document title">
+                                <input
+                                  value={options.title}
+                                  onChange={(e) => patch('title', e.target.value)}
+                                />
+                              </Field>
+                              <Field label="Author">
+                                <input
+                                  value={options.author}
+                                  onChange={(e) => patch('author', e.target.value)}
+                                />
+                              </Field>
+                              <Field label="Subject">
+                                <input
+                                  value={options.subject}
+                                  onChange={(e) => patch('subject', e.target.value)}
+                                />
+                              </Field>
+                            </>
+                          )}
+                        </>
+                      )}
+                      {active === 'text-pdf' && (
+                        <div className="full">
+                          <Field
+                            label="Your document text"
+                            hint="Latin characters supported. Long text flows onto new pages."
+                          >
+                            <textarea
+                              rows={12}
+                              value={options.text}
+                              maxLength={200000}
+                              onChange={(e) => patch('text', e.target.value)}
+                              placeholder="Every good document starts with a few words…"
+                            />
+                          </Field>
+                        </div>
+                      )}
+                      {active === 'forms' &&
+                        fields.map((field) => (
+                          <div key={field.name} className="full">
+                            {field.kind === 'checkbox' ? (
+                              <label className="checkbox">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(options.fields[field.name])}
+                                  onChange={(e) =>
+                                    patch('fields', {
+                                      ...options.fields,
+                                      [field.name]: e.target.checked,
+                                    })
+                                  }
+                                />
+                                {field.name}
+                              </label>
+                            ) : field.kind === 'unsupported' ? (
+                              <p className="caption">
+                                {field.name}: this field type is preserved but cannot be edited
+                                here.
+                              </p>
+                            ) : (
+                              <Field label={field.name}>
+                                {field.kind === 'choice' ? (
+                                  <select
+                                    value={String(options.fields[field.name] || '')}
+                                    onChange={(e) =>
+                                      patch('fields', {
+                                        ...options.fields,
+                                        [field.name]: e.target.value,
+                                      })
+                                    }
+                                  >
+                                    <option value="">Choose an option</option>
+                                    {field.options?.map((value) => (
+                                      <option key={value}>{value}</option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <input
+                                    value={String(options.fields[field.name] || '')}
+                                    onChange={(e) =>
+                                      patch('fields', {
+                                        ...options.fields,
+                                        [field.name]: e.target.value,
+                                      })
+                                    }
+                                  />
+                                )}
+                              </Field>
+                            )}
+                          </div>
+                        ))}
+                      {active === 'sign' && (
+                        <>
+                          <Field label="Signature image" hint="Transparent PNG recommended.">
+                            <input
+                              type="file"
+                              accept=".png,.jpg,.jpeg"
+                              onChange={async (e) => {
+                                const f = e.target.files?.[0];
+                                if (f) {
+                                  if (!/\.(png|jpe?g)$/i.test(f.name) || f.size > 10 * 1048576) {
+                                    setError('Choose a PNG or JPEG signature smaller than 10 MB.');
+                                    return;
+                                  }
+                                  try {
+                                    patch('signature', new Uint8Array(await f.arrayBuffer()));
+                                    setError('');
+                                  } catch {
+                                    setError('Unable to read the signature image.');
+                                  }
+                                }
+                              }}
+                            />
+                          </Field>
+                          <NumberField
+                            label="Page number"
+                            min={1}
+                            value={options.signaturePage}
+                            onChange={(n) => patch('signaturePage', n)}
+                          />
+                          <NumberField
+                            label="Width (points)"
+                            min={10}
+                            value={options.signatureWidth}
+                            onChange={(n) => patch('signatureWidth', n)}
+                          />
+                          <NumberField
+                            label="From left (points)"
+                            value={options.signatureX}
+                            onChange={(n) => patch('signatureX', n)}
+                          />
+                          <NumberField
+                            label="From bottom (points)"
+                            value={options.signatureY}
+                            onChange={(n) => patch('signatureY', n)}
+                          />
+                        </>
+                      )}
+                      {active === 'invoice' && (
+                        <>
+                          <Field label="Your business" hint="Business name and contact details.">
+                            <textarea
+                              rows={3}
+                              value={options.business}
+                              onChange={(e) => patch('business', e.target.value)}
+                            />
+                          </Field>
+                          <Field label="Bill to">
+                            <textarea
+                              rows={3}
+                              value={options.customer}
+                              onChange={(e) => patch('customer', e.target.value)}
+                            />
+                          </Field>
+                          <Field label="Invoice number">
+                            <input
+                              value={options.invoiceNumber}
+                              onChange={(e) => patch('invoiceNumber', e.target.value)}
+                            />
+                          </Field>
+                          <Field label="Currency">
+                            <select
+                              value={options.currency}
+                              onChange={(e) => patch('currency', e.target.value)}
+                            >
+                              {['USD', 'EUR', 'GBP', 'PKR', 'INR', 'AED', 'CAD', 'AUD'].map((c) => (
+                                <option key={c}>{c}</option>
+                              ))}
+                            </select>
+                          </Field>
+                          <Field label="Issue date">
+                            <input
+                              type="date"
+                              value={options.issueDate}
+                              onChange={(e) => patch('issueDate', e.target.value)}
+                            />
+                          </Field>
+                          <Field label="Due date">
+                            <input
+                              type="date"
+                              value={options.dueDate}
+                              onChange={(e) => patch('dueDate', e.target.value)}
+                            />
+                          </Field>
+                          <div className="invoice-items full">
+                            {options.items.map((item, i) => (
+                              <div className="invoice-item" key={i}>
+                                <Field label={`Item ${i + 1}`}>
+                                  <input
+                                    placeholder="Description"
+                                    value={item.description}
+                                    onChange={(e) =>
+                                      patch(
+                                        'items',
+                                        options.items.map((x, n) =>
+                                          n === i ? { ...x, description: e.target.value } : x,
+                                        ),
+                                      )
+                                    }
+                                  />
+                                </Field>
+                                <NumberField
+                                  label="Quantity"
+                                  min={0.01}
+                                  step={0.01}
+                                  value={item.quantity}
+                                  onChange={(quantity) =>
+                                    patch(
+                                      'items',
+                                      options.items.map((x, n) =>
+                                        n === i ? { ...x, quantity } : x,
+                                      ),
+                                    )
+                                  }
+                                />
+                                <NumberField
+                                  label="Unit price"
+                                  step={0.01}
+                                  value={item.price}
+                                  onChange={(price) =>
+                                    patch(
+                                      'items',
+                                      options.items.map((x, n) => (n === i ? { ...x, price } : x)),
+                                    )
+                                  }
+                                />
+                                <button
+                                  className="icon-button"
+                                  aria-label={`Remove item ${i + 1}`}
+                                  disabled={options.items.length === 1}
+                                  onClick={() =>
+                                    patch(
+                                      'items',
+                                      options.items.filter((_, n) => n !== i),
+                                    )
+                                  }
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </div>
+                            ))}
+                            <button
+                              className="secondary"
+                              disabled={options.items.length >= 100}
+                              onClick={() =>
+                                patch('items', [
+                                  ...options.items,
+                                  { description: '', quantity: 1, price: 0 },
+                                ])
+                              }
+                            >
+                              <Plus size={14} /> Add line item
+                            </button>
+                          </div>
+                          <NumberField
+                            label="Tax rate (%)"
+                            max={100}
+                            step={0.01}
+                            value={options.tax}
+                            onChange={(n) => patch('tax', n)}
+                          />
+                          <div className="full">
+                            <Field label="Notes & payment instructions">
+                              <textarea
+                                value={options.notes}
+                                rows={3}
+                                onChange={(e) => patch('notes', e.target.value)}
+                              />
+                            </Field>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    <div className="operation-note">
+                      <Info size={16} />
+                      <p>
+                        {active === 'compress'
+                          ? 'Lossless object optimization. Image-heavy PDFs may not get smaller; an already efficient file is returned unchanged.'
+                          : active === 'sign'
+                            ? 'Adds a signature image. This does not create a certificate-backed digital signature. Review the downloaded PDF before sharing.'
+                            : active === 'compare'
+                              ? 'Compares selectable text. Scans, images, fonts, and visual layout changes are not detected.'
+                              : active === 'word'
+                                ? 'Creates a Word document from selectable text. Images, tables, and the original layout are not preserved.'
+                                : active === 'metadata'
+                                  ? 'Metadata removal is not redaction or sanitization. Visible text, attachments, and other content are preserved.'
+                                  : [
+                                        'merge',
+                                        'extract',
+                                        'remove',
+                                        'reorder',
+                                        'resize',
+                                        'split',
+                                      ].includes(active)
+                                    ? 'Creates a new document from pages. Bookmarks and interactive forms may not be retained. Changes invalidate existing digital signatures.'
+                                    : active === 'flatten'
+                                      ? 'Form values become permanent page content. Save an editable copy first. XFA forms are not supported.'
+                                      : active === 'invoice'
+                                        ? 'Amounts are rounded to two decimal places. Review invoice details and tax before sending.'
+                                        : active === 'forms'
+                                          ? 'Supports standard AcroForm fields. XFA and certificate signatures cannot be edited.'
+                                          : active === 'text'
+                                            ? 'Extracts selectable text. Scanned pages require OCR in the local Python toolkit.'
+                                            : 'Your original files stay untouched. Review the new document before sharing it.'}
+                      </p>
+                    </div>
+                    <button
+                      className={`primary run-button ${busy ? 'processing' : ''}`}
+                      onClick={run}
+                      disabled={busy || (!noFiles.includes(active) && !files.length)}
+                    >
+                      {busy ? (
+                        <>
+                          <span className="spinner" /> Working locally…
+                        </>
+                      ) : (
+                        <>
+                          {noFiles.includes(active) ? 'Create PDF' : 'Process documents'}
+                          <ArrowRight size={16} />
+                        </>
+                      )}
+                    </button>
+                  </fieldset>
+                  <div aria-live="polite" className="status">
+                    {status}
+                  </div>
+                  {error && (
+                    <div className="error" role="alert">
+                      <Info size={17} />
+                      <p>{error}</p>
+                    </div>
+                  )}
+                  {results.length > 0 && (
+                    <section className="results">
+                      <div className="step-title">
+                        <CheckCircle2 size={24} />
+                        <h2>Ready for the next chapter.</h2>
+                        {results.length > 1 && (
+                          <button className="secondary" onClick={downloadBundle} disabled={busy}>
+                            <ArrowDownToLine size={15} /> Download ZIP
+                          </button>
+                        )}
+                      </div>
+                      {results.map((r, i) => (
+                        <div className="result" key={i}>
+                          <div className="result-row">
+                            <FileText size={23} />
+                            <div>
+                              <strong>{r.name}</strong>
+                              <small>{size(r.bytes.length)}</small>
+                            </div>
+                            <a className="secondary" href={r.url} download={r.name}>
+                              <ArrowDownToLine size={15} /> Download
+                            </a>
+                          </div>
+                          {r.summary &&
+                            (['text', 'info', 'compare'].includes(active) ? (
+                              <details>
+                                <summary>View report or extracted text</summary>
+                                <pre>{r.summary}</pre>
+                              </details>
+                            ) : (
+                              <p className="caption">{r.summary}</p>
+                            ))}
+                        </div>
+                      ))}
+                    </section>
+                  )}
+                </section>
+                {active === 'invoice' ? (
+                  <aside className="invoice-summary">
+                    <div className="panel-label">INVOICE SUMMARY</div>
+                    <Receipt size={35} strokeWidth={1} />
+                    <h3>{options.invoiceNumber || 'Your invoice'}</h3>
+                    <div>
+                      <span>Subtotal</span>
+                      <strong>
+                        {options.currency} {totals.subtotal.toFixed(2)}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Tax · {Number.isFinite(options.tax) ? options.tax : 0}%</span>
+                      <strong>
+                        {options.currency} {totals.tax.toFixed(2)}
+                      </strong>
+                    </div>
+                    <div className="invoice-total">
+                      <span>Total due</span>
+                      <strong>
+                        {options.currency} {totals.total.toFixed(2)}
+                      </strong>
+                    </div>
+                    <p className="caption">
+                      Details stay in this session. Download the PDF to keep your invoice.
+                    </p>
+                  </aside>
+                ) : !noFiles.includes(active) ? (
+                  <Preview file={files[0]} />
+                ) : (
+                  <aside className="writing-note">
+                    <BookOpen size={36} strokeWidth={1} />
+                    <h3>
+                      A little space
+                      <br />
+                      for your ideas.
+                    </h3>
+                    <p>
+                      Use A4 or Letter paper. We’ll wrap your words and add pages as your document
+                      grows.
+                    </p>
+                  </aside>
+                )}
+              </div>
+            </>
+          )}
+          <footer>
+            <span>
+              <BookOpen size={15} />
+              PrivatePDF <span className="footer-dot">·</span> Documents, thoughtfully handled.
+            </span>
+            <button onClick={() => help.current?.showModal()}>
+              Privacy & help <ArrowRight size={13} />
+            </button>
+          </footer>
+        </main>
+      </div>
+      <dialog ref={help} className="help-dialog" aria-labelledby="help-title">
+        <button
+          className="dialog-close icon-button"
+          aria-label="Close help"
+          onClick={() => help.current?.close()}
+        >
+          <X size={20} />
+        </button>
+        <div className="eyebrow">A NOTE ON PRIVACY</div>
+        <h2 id="help-title">
+          A workspace that respects
+          <br />
+          your documents.
+        </h2>
+        <p>
+          The web toolkit reads and processes files in this browser. It has no file upload endpoint,
+          analytics, or account requirement. PDF rendering assets are served by this app.
+        </p>
+        <h3>What is saved?</h3>
+        <p>
+          Only your theme preference and favorite tool IDs are stored on this device. Documents,
+          signatures, invoice details, and activity stay in memory until the page is reloaded. Use
+          “Back to all tools” to clear the current job.
+        </p>
+        <h3>Working with business documents</h3>
+        <p>
+          Keep originals, review downloads, and check existing digital signatures after editing.
+          Text conversion is not OCR. Image signatures are not cryptographic signatures. This
+          workspace does not provide team accounts, shared storage, or cloud collaboration.
+        </p>
+        <h3>Need specialist tools?</h3>
+        <p>
+          The repository includes a separate Python toolkit for password protection, unlocking,
+          permanent redaction, OCR, table extraction, and Office conversion. Run it locally using
+          the README instructions. A hosted Streamlit instance processes files on its server.
+        </p>
+        <h3>Keyboard & batch tips</h3>
+        <p>
+          Press Ctrl/⌘ K to search. Add up to 30 files (100 MB combined), arrange the list, and
+          download results individually or together. Tools accept page ranges such as 1, 3-5.
+          Encrypted PDFs must be unlocked before browser editing.
+        </p>
+        <button className="primary" onClick={() => help.current?.close()}>
+          Back to the workspace <ArrowRight size={16} />
+        </button>
+      </dialog>
+    </div>
+  );
+}

@@ -1,40 +1,27 @@
-import type { Metadata, Viewport } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
-import "./globals.css";
-
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-mono",
-});
+import type { Metadata, Viewport } from 'next';
+import './globals.css';
 
 export const metadata: Metadata = {
-  title: "OfflinePDF — Privacy-First PDF Toolkit",
+  title: 'PrivatePDF — A considered document workspace',
   description:
-    "A fully offline PDF & document toolkit. Every file stays on your device. Zero uploads, zero tracking, SHA-256 verified.",
-  keywords: ["PDF", "offline", "privacy", "convert", "merge", "split", "compress", "redact"],
-  authors: [{ name: "JET" }],
+    'A private PDF workspace for everyday life and business. Organize, convert, sign, fill forms, and create invoices locally in your browser.',
+  keywords: ['PDF', 'offline', 'privacy', 'convert', 'merge', 'split', 'compress', 'redact'],
+  authors: [{ name: 'JET' }],
   openGraph: {
-    title: "OfflinePDF — Privacy-First PDF Toolkit",
-    description: "Process PDFs without ever leaving your device.",
-    type: "website",
+    title: 'PrivatePDF — A considered document workspace',
+    description: 'Process PDFs without ever leaving your device.',
+    type: 'website',
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0ea5e9",
+  themeColor: '#173f35',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="bg-background font-sans">
-      <body className={`${inter.variable} ${jetbrainsMono.variable} font-sans antialiased`}>
-        {children}
-      </body>
+    <html lang="en">
+      <body>{children}</body>
     </html>
   );
 }
