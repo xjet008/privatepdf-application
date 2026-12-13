@@ -2920,3 +2920,213 @@ footer button {
     transform: translateY(0);
   }
 }
+
+/* ===== PrivatePDF 3.2.2 Executive Alignment, Interactivity & Auditor Polish ===== */
+
+/* Sleek thin scrollbars across sidebar, tray, and drawers */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}
+
+/* Topbar interactive breadcrumb, quick jump & clickable profile avatar */
+.breadcrumb-link {
+  padding: 4px 8px;
+  margin-left: -8px;
+  border-radius: 5px;
+  color: var(--muted);
+  transition: background 140ms ease, color 140ms ease;
+}
+.breadcrumb-link:hover:not(:disabled) {
+  background: var(--hover-bg);
+  color: var(--ink);
+}
+.topbar-search-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+.topbar-search-btn:hover {
+  border-color: var(--green);
+  background: var(--hover-bg);
+  color: var(--ink);
+}
+.avatar {
+  cursor: pointer;
+  width: 34px;
+  height: 34px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--green);
+  border: 1px solid var(--border-strong);
+  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+.avatar:hover {
+  border-color: var(--green);
+  background: var(--hover-bg);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+  transform: translateY(-1px);
+}
+
+/* Executive Desk: pixel-aligned 3-column KPI cards & quick actions */
+.executive-desk {
+  grid-template-columns: minmax(0, 1.15fr) minmax(360px, 1fr);
+  align-items: center;
+  background: linear-gradient(135deg, var(--surface) 0%, var(--surface-subtle) 100%);
+}
+.desk-sidebar {
+  gap: 12px;
+}
+.desk-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.desk-metric-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  text-align: left;
+  width: 100%;
+  min-height: 70px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+.desk-metric-card:hover:not(:disabled) {
+  border-color: var(--green);
+  background: var(--hover-bg);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow);
+}
+.desk-metric-card:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+.desk-metric-card small {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.metric-cue {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--green);
+  opacity: 0.85;
+}
+.desk-metric-card strong {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.desk-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: stretch;
+}
+.desk-quick-actions > button {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Drawer header with crisp close control */
+.drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.drawer-header h2 {
+  margin: 0;
+}
+.drawer-header .icon-button {
+  font-size: 18px;
+  line-height: 1;
+  color: var(--muted);
+}
+.drawer-header .icon-button:hover {
+  color: var(--ink);
+}
+
+/* Subtle top accent on Tool Cards */
+.tool-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--green);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.tool-card:hover::before,
+.tool-card:focus-within::before {
+  opacity: 1;
+}
+
+@media (max-width: 1080px) {
+  .executive-desk {
+    grid-template-columns: 1fr;
+  }
+  .desk-sidebar {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    padding-left: 0;
+    padding-top: 16px;
+  }
+}
+@media (max-width: 640px) {
+  .topbar-search-btn span,
+  .topbar-search-btn kbd {
+    display: none;
+  }
+  .desk-metrics,
+  .desk-quick-actions {
+    grid-template-columns: 1fr;
+  }
+}

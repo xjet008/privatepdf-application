@@ -517,11 +517,28 @@ function WorkspaceInner() {
       <div className="main-shell">
         <header className="topbar">
           <div className="breadcrumb">
-            <span>Workspace</span>
+            <button
+              type="button"
+              className="breadcrumb-link"
+              onClick={() => chooseCategory('All tools')}
+              disabled={busy}
+            >
+              Workspace
+            </button>
             <ChevronRight size={13} />
             <strong>{tool?.name || (favoritesOnly ? 'Favorites' : category)}</strong>
           </div>
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="topbar-search-btn"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Quick search tools and workflows"
+            >
+              <Search size={14} />
+              <span>Quick jump</span>
+              <kbd>Ctrl K</kbd>
+            </button>
             <span className="private-badge">
               <LockKeyhole size={12} />
               Private by design
@@ -529,6 +546,7 @@ function WorkspaceInner() {
             <button
               className="icon-button"
               aria-label={dark ? 'Use light theme' : 'Use dark theme'}
+              title={dark ? 'Switch to light theme' : 'Switch to dark theme'}
               onClick={toggleTheme}
             >
               {dark ? <Sun size={18} /> : <Moon size={18} />}
@@ -536,13 +554,31 @@ function WorkspaceInner() {
             <button
               className="icon-button"
               aria-label="Open help"
+              title="Help & privacy"
               onClick={() => help.current?.showModal()}
             >
               <CircleHelp size={18} />
             </button>
-            <span className="avatar" title="Local workspace">
-              P
-            </span>
+            <button
+              type="button"
+              className="avatar"
+              title={
+                bizProfile?.companyName
+                  ? `Business profile: ${bizProfile.companyName}`
+                  : 'Configure business profile'
+              }
+              aria-label="Open business profile"
+              onClick={() => window.dispatchEvent(new Event('privatepdf-open-profile'))}
+            >
+              {bizProfile?.companyName
+                ? bizProfile.companyName
+                    .trim()
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((w) => w[0]?.toUpperCase() || '')
+                    .join('')
+                : 'P'}
+            </button>
           </div>
         </header>
         <main id="main-content">
@@ -566,18 +602,44 @@ function WorkspaceInner() {
                 </div>
                 <div className="desk-sidebar">
                   <div className="desk-metrics tabular-nums">
-                    <div>
+                    <button
+                      type="button"
+                      className="desk-metric-card"
+                      onClick={() => window.dispatchEvent(new Event('privatepdf-open-files'))}
+                      title="Add files to Document Desk"
+                    >
                       <small>FILES IN DESK</small>
                       <strong>{session.entries.length}</strong>
-                    </div>
-                    <div>
+                    </button>
+                    <button
+                      type="button"
+                      className="desk-metric-card"
+                      disabled={history.length === 0}
+                      onClick={() =>
+                        document
+                          .getElementById('session-history')
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      }
+                      title={
+                        history.length > 0
+                          ? 'Jump to session activity'
+                          : 'No completed jobs yet in this session'
+                      }
+                    >
                       <small>JOBS THIS SESSION</small>
                       <strong>{history.length}</strong>
-                    </div>
-                    <div>
-                      <small>PROFILE</small>
+                    </button>
+                    <button
+                      type="button"
+                      className="desk-metric-card desk-metric-profile"
+                      onClick={() => window.dispatchEvent(new Event('privatepdf-open-profile'))}
+                      title="Open local business profile settings"
+                    >
+                      <small>
+                        PROFILE <span className="metric-cue">Edit</span>
+                      </small>
                       <strong>{bizProfile?.companyName || 'Not set'}</strong>
-                    </div>
+                    </button>
                   </div>
                   <div className="desk-quick-actions">
                     <button
@@ -600,7 +662,7 @@ function WorkspaceInner() {
                     </button>
                     <button
                       type="button"
-                      className="text-button"
+                      className="secondary"
                       onClick={() => window.dispatchEvent(new Event('privatepdf-open-profile'))}
                     >
                       Edit business profile
@@ -732,7 +794,7 @@ function WorkspaceInner() {
                 </button>
               </section>
               {history.length > 0 && (
-                <section className="history">
+                <section id="session-history" className="history">
                   <div className="library-heading">
                     <h2>This session</h2>
                     <button className="text-button" onClick={() => setHistory([])}>

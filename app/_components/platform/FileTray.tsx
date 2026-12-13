@@ -24,6 +24,7 @@ export function FileTray({
   activeToolId?: string;
 }) {
   const session = useSession(),
+    trayRef = useRef<HTMLElement>(null),
     input = useRef<HTMLInputElement>(null),
     folder = useRef<HTMLInputElement>(null),
     [error, setError] = useState(''),
@@ -86,23 +87,35 @@ export function FileTray({
   }, [drawer]);
 
   useEffect(() => {
+    const scrollTray = () => {
+      requestAnimationFrame(() => {
+        trayRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    };
     const onOpenPreset = (event: Event) => {
       const presetId = String((event as CustomEvent).detail || '');
       if (presetId) {
         setActivePreset(presetId);
         setDrawer('workflow');
         setExpanded(true);
+        scrollTray();
       }
     };
     const onOpenProfile = () => {
       setDrawer('profile');
       setExpanded(true);
+      scrollTray();
+    };
+    const onOpenFiles = () => {
+      input.current?.click();
     };
     window.addEventListener('privatepdf-open-preset', onOpenPreset);
     window.addEventListener('privatepdf-open-profile', onOpenProfile);
+    window.addEventListener('privatepdf-open-files', onOpenFiles);
     return () => {
       window.removeEventListener('privatepdf-open-preset', onOpenPreset);
       window.removeEventListener('privatepdf-open-profile', onOpenProfile);
+      window.removeEventListener('privatepdf-open-files', onOpenFiles);
     };
   }, []);
 
@@ -297,6 +310,7 @@ export function FileTray({
 
   return (
     <section
+      ref={trayRef}
       className={isCollapsed ? 'file-tray file-tray-compact' : 'file-tray'}
       aria-label="Workspace file tray"
       onDragOver={(e) => e.preventDefault()}
@@ -468,7 +482,17 @@ export function FileTray({
 
       {drawer === 'profile' && (
         <div className="workspace-drawer">
-          <h2>Local business profile</h2>
+          <div className="drawer-header">
+            <h2>Local business profile</h2>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Close business profile"
+              onClick={() => setDrawer('')}
+            >
+              ×
+            </button>
+          </div>
           <p>
             Save your company letterhead, default currency, tax rate, footer, and Bates prefix
             locally in this browser. Tools like Quote &amp; PO Builder, Cover Sheet, Headers, and
@@ -571,7 +595,17 @@ export function FileTray({
 
       {drawer === 'url' && (
         <div className="workspace-drawer">
-          <h2>Import a direct public URL</h2>
+          <div className="drawer-header">
+            <h2>Import a direct public URL</h2>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Close URL import"
+              onClick={() => setDrawer('')}
+            >
+              ×
+            </button>
+          </div>
           <p>
             The source receives your request and IP address. Browser CORS permission is required.
             File contents are processed locally after import.
@@ -628,7 +662,17 @@ export function FileTray({
 
       {drawer === 'privacy' && (
         <div className="workspace-drawer">
-          <h2>Privacy center</h2>
+          <div className="drawer-header">
+            <h2>Privacy center</h2>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Close privacy center"
+              onClick={() => setDrawer('')}
+            >
+              ×
+            </button>
+          </div>
           <p>
             Files and tool outputs stay in session memory. Closing or reloading clears them. Saved
             workflow settings, business profile defaults, favorites and theme use browser storage.
