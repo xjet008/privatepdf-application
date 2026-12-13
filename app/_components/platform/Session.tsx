@@ -2,8 +2,10 @@
 import { createContext, useContext, useState, useCallback, useRef, type ReactNode } from 'react';
 import { detectType } from '@/lib/engines/detection';
 import type { WorkspaceFile, EngineOutput } from '@/lib/platform/types';
+
 type SessionValue = {
   entries: WorkspaceFile[];
+  importingCount: number;
   add: (files: File[], source?: WorkspaceFile['source'], parentIds?: string[]) => Promise<void>;
   select: (id: string) => void;
   remove: (id: string) => void;
@@ -17,50 +19,76 @@ type SessionValue = {
   canRedo: boolean;
   selectAll: (selected: boolean) => void;
 };
+
 const SessionContext = createContext<SessionValue | null>(null);
+
 export const useSession = () => {
   const value = useContext(SessionContext);
   if (!value) throw new Error('Workspace session is missing.');
   return value;
 };
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [entries, setEntries] = useState<WorkspaceFile[]>([]),
+    [importingCount, setImportingCount] = useState(0),
     current = useRef<WorkspaceFile[]>([]);
   const importGeneration = useRef(0);
   const [past, setPast] = useState<string[][]>([]),
     [future, setFuture] = useState<string[][]>([]);
+
   const commit = useCallback((value: WorkspaceFile[]) => {
     current.current = value;
     setEntries(value);
   }, []);
+
   const report = (message: string) =>
     window.dispatchEvent(new CustomEvent('privatepdf-error', { detail: message }));
+
   const add = useCallback(
     async (files: File[], source: WorkspaceFile['source'] = 'local', parentIds: string[] = []) => {
       const generation = importGeneration.current;
       if (files.length > 1000) throw new Error('Import at most 1,000 files at a time.');
-      const incoming: WorkspaceFile[] = [];
-      for (const file of files) {
-        if (!file.size) throw new Error(`${file.name} is empty.`);
-        if (file.size > 100 * 1048576) throw new Error(`${file.name} exceeds 100 MB.`);
-        const header = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
+      if (current.current.length + files.length > 1000)
+        throw new Error('Workspace limit is 1,000 files. Remove completed files first.');
+
+      setImportingCount((n) => n + files.length);
+      try {
+        const incoming: WorkspaceFile[] = [];
+        const CHUNK_SIZE = 16;
+        for (let i = 0; i < files.length; i += CHUNK_SIZE) {
+          const chunk = files.slice(i, i + CHUNK_SIZE);
+          const processed = await Promise.all(
+            chunk.map(async (file) => {
+              if (!file.size) throw new Error(`${file.name} is empty.`);
+              if (file.size > 100 * 1048576) throw new Error(`${file.name} exceeds 100 MB.`);
+              const header = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
+              if (generation !== importGeneration.current)
+                throw new DOMException(
+                  'File import cancelled when workspace was cleared.',
+                  'AbortError',
+                );
+              const type = detectType(header, file.name);
+              return {
+                id: crypto.randomUUID(),
+                file: new File([file], file.name, { type, lastModified: file.lastModified }),
+                source,
+                parentIds,
+                selected: true,
+              } satisfies WorkspaceFile;
+            }),
+          );
+          incoming.push(...processed);
+        }
         if (generation !== importGeneration.current)
           throw new DOMException('File import cancelled when workspace was cleared.', 'AbortError');
-        const type = detectType(header, file.name);
-        incoming.push({
-          id: crypto.randomUUID(),
-          file: new File([file], file.name, { type, lastModified: file.lastModified }),
-          source,
-          parentIds,
-          selected: true,
-        });
+        commit([...current.current, ...incoming]);
+      } finally {
+        setImportingCount((n) => Math.max(0, n - files.length));
       }
-      if (current.current.length + incoming.length > 1000)
-        throw new Error('Workspace limit is 1,000 files. Remove completed files first.');
-      commit([...current.current, ...incoming]);
     },
     [commit],
   );
+
   const replaceSelection = useCallback(
     (files: File[]) => {
       const next = current.current.map((e) => ({ ...e, selected: files.includes(e.file) }));
@@ -82,6 +110,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     },
     [commit],
   );
+
   const useOutputs = useCallback(
     async (outputs: EngineOutput[], parentIds: string[] = []) => {
       if (
@@ -98,7 +127,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setFuture([]);
       const added = outputs.map((o) => ({
         id: crypto.randomUUID(),
-        file: new File([Uint8Array.from(o.bytes).buffer], o.name, {
+        file: new File([o.bytes as BlobPart], o.name, {
           type: detectType(o.bytes, o.name),
         }),
         selected: true,
@@ -109,13 +138,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     },
     [commit],
   );
+
   const selectedIds = () => current.current.filter((e) => e.selected).map((e) => e.id);
   const restore = (ids: string[]) =>
     commit(current.current.map((e) => ({ ...e, selected: ids.includes(e.id) })));
+
   return (
     <SessionContext.Provider
       value={{
         entries,
+        importingCount,
         add,
         replaceSelection,
         useOutputs,
@@ -141,6 +173,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           commit([]);
           setPast([]);
           setFuture([]);
+          setImportingCount(0);
           window.dispatchEvent(new Event('privatepdf-clear'));
         },
         canUndo: past.length > 0,

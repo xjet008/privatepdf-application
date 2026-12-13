@@ -66,6 +66,8 @@ import {
 } from '@/lib/platform/registry';
 import { SessionProvider, useSession } from './platform/Session';
 import { FileTray } from './platform/FileTray';
+import { CommandPalette } from './platform/CommandPalette';
+import { loadBusinessProfile, type BusinessProfile } from '@/lib/platform/business-profile';
 import { PdfPreview as Preview } from './platform/PdfPreview';
 import { ToolPanel } from './platform/ToolPanel';
 import { runJob } from '@/lib/platform/jobs';
@@ -198,6 +200,9 @@ function WorkspaceInner() {
   const [busy, setBusy] = useState(false),
     [status, setStatus] = useState(''),
     [error, setError] = useState('');
+  const [viewMode, setViewMode] = useState<'grid' | 'ledger'>('grid');
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [bizProfile, setBizProfile] = useState<BusinessProfile | null>(null);
   const [history, setHistory] = useState<History[]>([]),
     [dark, setDark] = useState(false),
     [dragging, setDragging] = useState(false);
@@ -218,13 +223,14 @@ function WorkspaceInner() {
       const theme = localStorage.getItem('privatepdf-theme') === 'dark';
       setDark(theme);
       document.documentElement.dataset.theme = theme ? 'dark' : 'light';
+      setBizProfile(loadBusinessProfile());
     } catch {
       /* Preferences are optional in restricted browsers. */
     }
     const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key === 'k') {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        search.current?.focus();
+        setPaletteOpen((open) => !open);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -251,8 +257,11 @@ function WorkspaceInner() {
       setOptions({ ...defaults, items: defaults.items.map((i) => ({ ...i })) });
     };
     window.addEventListener('privatepdf-clear', clear);
+    const onProfile = () => setBizProfile(loadBusinessProfile());
+    window.addEventListener('privatepdf-profile-updated', onProfile);
     return () => {
       window.removeEventListener('privatepdf-clear', clear);
+      window.removeEventListener('privatepdf-profile-updated', onProfile);
       controller.current?.abort();
     };
   }, []);
@@ -545,18 +554,63 @@ function WorkspaceInner() {
           </div>
         </header>
         <main id="main-content">
-          <FileTray />
+          <FileTray onOpenTool={(id) => openTool(id as ToolId)} />
           {!active ? (
             <>
-              <section className="workspace-intro">
-                <div className="eyebrow">PRIVATEPDF · THE FILE WORKSPACE</div>
-                <h1 ref={title} tabIndex={-1}>
-                  What do you want to do?
-                </h1>
-                <p>
-                  Open your files once. Inspect, transform and finish the job here. Local processing
-                  for PDFs, images, documents, data and media.
-                </p>
+              <section className="executive-desk">
+                <div className="desk-main">
+                  <div className="eyebrow">PRIVATEPDF · EXECUTIVE DOCUMENT DESK</div>
+                  <h1 ref={title} tabIndex={-1}>
+                    Classical precision for daily document operations.
+                  </h1>
+                  <p>
+                    Open files once and process locally in your browser with parallel worker
+                    execution—zero cloud uploads, zero data retention.
+                  </p>
+                </div>
+                <div className="desk-sidebar">
+                  <div className="desk-metrics tabular-nums">
+                    <div>
+                      <small>FILES IN DESK</small>
+                      <strong>{session.entries.length}</strong>
+                    </div>
+                    <div>
+                      <small>JOBS THIS SESSION</small>
+                      <strong>{history.length}</strong>
+                    </div>
+                    <div>
+                      <small>PROFILE</small>
+                      <strong>{bizProfile?.companyName || 'Not set'}</strong>
+                    </div>
+                  </div>
+                  <div className="desk-quick-actions">
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() =>
+                        window.dispatchEvent(
+                          new CustomEvent('privatepdf-open-preset', { detail: 'client-delivery' }),
+                        )
+                      }
+                    >
+                      Client delivery packet
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => openTool('pdf-quote-po' as ToolId)}
+                    >
+                      Quote &amp; PO builder
+                    </button>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => window.dispatchEvent(new Event('privatepdf-open-profile'))}
+                    >
+                      Edit business profile
+                    </button>
+                  </div>
+                </div>
               </section>
               <section className="tool-library">
                 <div className="library-heading">
@@ -581,6 +635,22 @@ function WorkspaceInner() {
                     />
                     <kbd>Ctrl K</kbd>
                   </label>
+                  <div className="view-toggle" role="group" aria-label="Tool layout view">
+                    <button
+                      type="button"
+                      className={viewMode === 'grid' ? 'active' : ''}
+                      onClick={() => setViewMode('grid')}
+                    >
+                      Cards
+                    </button>
+                    <button
+                      type="button"
+                      className={viewMode === 'ledger' ? 'active' : ''}
+                      onClick={() => setViewMode('ledger')}
+                    >
+                      Ledger
+                    </button>
+                  </div>
                 </div>
                 <div className="filters" role="group" aria-label="Filter tools">
                   {categories.map((c) => (
@@ -596,7 +666,7 @@ function WorkspaceInner() {
                     </button>
                   ))}
                 </div>
-                <div className="tool-grid">
+                <div className={viewMode === 'ledger' ? 'tool-ledger' : 'tool-grid'}>
                   {filtered.map((t) => (
                     <article className="tool-card" key={t.id}>
                       <button className="tool-open" onClick={() => openTool(t.id)}>
@@ -1441,6 +1511,17 @@ function WorkspaceInner() {
             </button>
           </footer>
         </main>
+        <CommandPalette
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          onSelectTool={(id) => openTool(id as ToolId)}
+          onSelectPreset={(presetId) => {
+            openTool(null);
+            window.dispatchEvent(
+              new CustomEvent('privatepdf-open-preset', { detail: presetId }),
+            );
+          }}
+        />
       </div>
       <dialog ref={help} className="help-dialog" aria-labelledby="help-title">
         <button

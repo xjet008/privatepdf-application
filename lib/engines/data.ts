@@ -241,6 +241,87 @@ export async function processData(
               rows = Array.from({ length: width }, (_, i) => rows.map((r) => r[i] || ''));
               break;
             }
+            case 'csv-filter': {
+              const colIdx = rows[0].indexOf(String(o.column || ''));
+              if (colIdx < 0) throw new Error('Choose an existing column name to filter.');
+              const op = String(o.operator || 'contains');
+              const needleRaw = String(o.value ?? '');
+              const needle = o.caseSensitive ? needleRaw : needleRaw.toLowerCase();
+              const numNeedle = Number(needleRaw);
+              rows = [
+                rows[0],
+                ...rows.slice(1).filter((r) => {
+                  const raw = String(r[colIdx] ?? '');
+                  const cell = o.caseSensitive ? raw : raw.toLowerCase();
+                  if (op === 'not-empty') return raw.trim().length > 0;
+                  if (op === 'equals') return cell === needle;
+                  if (op === 'starts-with') return cell.startsWith(needle);
+                  if (op === 'gt') return Number(raw) > numNeedle;
+                  if (op === 'lt') return Number(raw) < numNeedle;
+                  return cell.includes(needle);
+                }),
+              ];
+              break;
+            }
+            case 'csv-columns': {
+              const wanted = String(o.columns || '')
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean);
+              if (!wanted.length) throw new Error('Enter at least one comma-separated column name.');
+              const indices = wanted.map((name) => {
+                const idx = rows[0].indexOf(name);
+                if (idx < 0) throw new Error(`Column "${name}" was not found in the CSV header.`);
+                return idx;
+              });
+              rows = rows.map((r) => indices.map((idx) => r[idx] ?? ''));
+              break;
+            }
+            case 'csv-summary': {
+              const groupIdx = rows[0].indexOf(String(o.groupBy || ''));
+              if (groupIdx < 0) throw new Error('Choose an existing Group By column name.');
+              const valCol = String(o.valueColumn || '').trim();
+              const valIdx = valCol ? rows[0].indexOf(valCol) : -1;
+              if (valCol && valIdx < 0)
+                throw new Error(`Value column "${valCol}" was not found in the CSV header.`);
+              const buckets = new Map<string, { count: number; sum: number; min: number; max: number; numCount: number }>();
+              for (const r of rows.slice(1)) {
+                const key = (r[groupIdx] ?? '').trim() || '(Blank)';
+                const entry = buckets.get(key) || { count: 0, sum: 0, min: Infinity, max: -Infinity, numCount: 0 };
+                entry.count += 1;
+                if (valIdx >= 0) {
+                  const num = Number(String(r[valIdx] ?? '').replace(/[,$\s]/g, ''));
+                  if (Number.isFinite(num)) {
+                    entry.sum += num;
+                    entry.min = Math.min(entry.min, num);
+                    entry.max = Math.max(entry.max, num);
+                    entry.numCount += 1;
+                  }
+                }
+                buckets.set(key, entry);
+              }
+              const summaryRows: string[][] =
+                valIdx >= 0
+                  ? [[rows[0][groupIdx], 'Count', `Sum (${valCol})`, `Average (${valCol})`, `Min (${valCol})`, `Max (${valCol})`]]
+                  : [[rows[0][groupIdx], 'Count']];
+              for (const [key, b] of buckets.entries()) {
+                if (valIdx >= 0) {
+                  const avg = b.numCount ? b.sum / b.numCount : 0;
+                  summaryRows.push([
+                    key,
+                    String(b.count),
+                    b.sum.toFixed(2),
+                    avg.toFixed(2),
+                    b.numCount ? b.min.toFixed(2) : '0.00',
+                    b.numCount ? b.max.toFixed(2) : '0.00',
+                  ]);
+                } else {
+                  summaryRows.push([key, String(b.count)]);
+                }
+              }
+              rows = summaryRows;
+              break;
+            }
             case 'csv-merge':
               if (merged && JSON.stringify(merged[0]) !== JSON.stringify(rows[0]))
                 throw new Error('CSV headers must match exactly before merging.');
