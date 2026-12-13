@@ -120,7 +120,9 @@ def test_sanitize_removes_javascript_metadata_attachments_hidden_text():
         doc[0].insert_text((50, 120), "hidden secret", render_mode=3)
         data = doc.tobytes()
     writer = PdfWriter(clone_from=io.BytesIO(data))
-    writer.add_js("app.alert('private script')")
+    from pypdf.generic import DictionaryObject, NameObject, TextStringObject
+    js_action = DictionaryObject({NameObject("/S"): NameObject("/JavaScript"), NameObject("/JS"): TextStringObject("app.alert('private script')")})
+    writer.add_open_action(js_action) if hasattr(writer, "add_open_action") else writer.root_object.__setitem__(NameObject("/OpenAction"), writer._add_object(js_action))
     buf = io.BytesIO()
     writer.write(buf)
     result = pu.sanitize_pdf(buf.getvalue())

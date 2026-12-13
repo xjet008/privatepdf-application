@@ -403,7 +403,7 @@ export const pdfPlusTools: ToolDefinition[] = [
       text('reference', 'Reference / Matter No.', ''),
       text('date', 'Date', ''),
       select('pageSize', 'Page size', ['A4', 'Letter'], 'A4'),
-      checkbox('confidential', 'Include confidential footer', true),
+      check('confidential', 'Include confidential footer', true),
       { key: 'notes', label: 'Cover notes', type: 'textarea', default: '', advanced: true },
     ],
     {
