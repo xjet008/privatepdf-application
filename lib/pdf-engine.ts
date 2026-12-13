@@ -122,20 +122,56 @@ function wrap(text: string, font: PDFFont, size: number, width: number) {
 export async function createTextPdf(
   text: string,
   size: Options['pageSize'] = 'A4',
+  opts?: Partial<Options>,
 ): Promise<PDFDocument> {
   if (!text.trim()) throw new Error('Enter some text to create a PDF.');
   const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.TimesRoman);
+  const fontChoice = opts?.textFont || 'serif';
+  const font = await doc.embedFont(
+    fontChoice === 'sans'
+      ? StandardFonts.Helvetica
+      : fontChoice === 'mono'
+        ? StandardFonts.Courier
+        : StandardFonts.TimesRoman,
+  );
+  const titleFont = await doc.embedFont(
+    fontChoice === 'sans'
+      ? StandardFonts.HelveticaBold
+      : fontChoice === 'mono'
+        ? StandardFonts.CourierBold
+        : StandardFonts.TimesRomanBold,
+  );
+  const fontSize = Math.max(8, Math.min(24, Number(opts?.textSize || 12)));
+  const lineHeight = Math.max(1.1, Math.min(2.4, Number(opts?.textLineHeight || 1.5)));
+  const margin = Math.max(24, Math.min(96, Number(opts?.textMargin || 54)));
   const [w, h] = sizeOf(size);
   let page = doc.addPage([w, h]),
-    y = h - 60;
-  for (const line of wrap(text, font, 12, w - 100)) {
-    if (y < 55) {
-      page = doc.addPage([w, h]);
-      y = h - 60;
-    }
-    page.drawText(line, { x: 50, y, font, size: 12, color: rgb(0.15, 0.18, 0.17) });
+    y = h - margin;
+  const docTitle = (opts?.textTitle || '').trim();
+  if (docTitle) {
+    ensureText(docTitle, titleFont);
+    page.drawText(docTitle, { x: margin, y, font: titleFont, size: fontSize + 7, color: rgb(0.13, 0.29, 0.24) });
+    y -= fontSize + 14;
+    page.drawRectangle({ x: margin, y, width: w - margin * 2, height: 0.75, color: rgb(0.75, 0.78, 0.75) });
     y -= 18;
+    doc.setTitle(docTitle);
+  }
+  const step = fontSize * lineHeight;
+  for (const line of wrap(text, font, fontSize, w - margin * 2)) {
+    if (y < margin + 12) {
+      page = doc.addPage([w, h]);
+      y = h - margin;
+    }
+    page.drawText(line, { x: margin, y, font, size: fontSize, color: rgb(0.15, 0.18, 0.17) });
+    y -= step;
+  }
+  if (opts?.textPageNumbers) {
+    const pages = doc.getPages();
+    pages.forEach((p, idx) => {
+      const footer = `${idx + 1} / ${pages.length}`;
+      const fw = font.widthOfTextAtSize(footer, 9);
+      p.drawText(footer, { x: (w - fw) / 2, y: 24, font, size: 9, color: rgb(0.42, 0.48, 0.45) });
+    });
   }
   return doc;
 }
@@ -226,7 +262,7 @@ export async function processPdf(
   if (id === 'invoice')
     return [await pdfResult(await createInvoice(o), cleanName(o.invoiceNumber))];
   if (id === 'text-pdf')
-    return [await pdfResult(await createTextPdf(o.text, o.pageSize), 'document')];
+    return [await pdfResult(await createTextPdf(o.text, o.pageSize, o), o.textTitle ? cleanName(o.textTitle) : 'document')];
   if (!files.length) throw new Error('Choose a file first.');
   if (id === 'images') {
     const doc = await PDFDocument.create();
@@ -372,7 +408,7 @@ export async function processPdf(
       const chosenStandardFont =
         id === 'watermark'
           ? fontMap[o.watermarkFont || 'sans-bold'] || StandardFonts.HelveticaBold
-          : StandardFonts.Helvetica;
+          : fontMap[o.numberFont || 'sans'] || StandardFonts.Helvetica;
       const font = await doc.embedFont(chosenStandardFont);
       const parseHexColor = (hex?: string) => {
         const clean = (hex || '').trim().replace(/^#/, '');
@@ -385,18 +421,30 @@ export async function processPdf(
         }
         return rgb(0.15, 0.29, 0.25);
       };
-      const wmColor = id === 'watermark' ? parseHexColor(o.watermarkColor) : rgb(0.15, 0.29, 0.25);
+      const wmColor =
+        id === 'watermark'
+          ? parseHexColor(o.watermarkColor)
+          : parseHexColor(o.numberColor);
       for (const [index, i] of selected.entries()) {
         const page = doc.getPage(i),
           visual = visualPage(page),
           { width, height } = visual;
-        const label =
-          id === 'watermark'
-            ? o.text
-            : `${o.prefix}${id === 'bates' ? String(o.start + batesOffset + index).padStart(o.padding, '0') : o.start + index}`;
+        const numVal = o.start + index;
+        const numFmt = o.numberFormat || 'plain';
+        const formattedNum =
+          id === 'bates'
+            ? `${o.prefix}${String(o.start + batesOffset + index).padStart(o.padding, '0')}`
+            : numFmt === 'of-total'
+              ? `${o.prefix}${numVal} / ${selected.length}`
+              : numFmt === 'page-of'
+                ? `${o.prefix || 'Page '}${numVal} of ${selected.length}`
+                : numFmt === 'dash'
+                  ? `- ${o.prefix}${numVal} -`
+                  : `${o.prefix}${numVal}`;
+        const label = id === 'watermark' ? o.text : formattedNum;
         if (!label.trim()) throw new Error('Enter watermark text.');
         ensureText(label, font);
-        const fontSize = id === 'watermark' ? o.fontSize : 10;
+        const fontSize = id === 'watermark' ? o.fontSize : Math.max(6, Math.min(36, Number(o.numberSize || 10)));
         if (
           !Number.isFinite(fontSize) ||
           fontSize < 6 ||
@@ -413,9 +461,10 @@ export async function processPdf(
           );
           const tw = font.widthOfTextAtSize(label, size);
           const x =
-            o.position === 'left' ? 24 : o.position === 'right' ? width - tw - 24 : (width - tw) / 2;
+            o.position === 'left' ? 28 : o.position === 'right' ? width - tw - 28 : (width - tw) / 2;
+          const y = o.numberPlacement === 'top' ? height - 28 - size : 24;
           page.drawText(label, {
-            ...visual.point(x, 24),
+            ...visual.point(x, y),
             size,
             font,
             rotate: degrees(visual.rotation),
@@ -530,30 +579,67 @@ export async function processPdf(
     }
     if (id === 'sign') {
       if (!o.signature) throw new Error('Add a PNG or JPEG signature image first.');
-      if (!Number.isInteger(o.signaturePage) || o.signaturePage < 1 || o.signaturePage > total)
+      const scope = o.signatureScope || 'single';
+      const targetPages =
+        scope === 'all'
+          ? Array.from({ length: total }, (_, idx) => idx)
+          : scope === 'last'
+            ? [total - 1]
+            : [o.signaturePage - 1];
+      if (scope === 'single' && (!Number.isInteger(o.signaturePage) || o.signaturePage < 1 || o.signaturePage > total))
         throw new Error(`Choose a signature page between 1 and ${total}.`);
       const image =
         o.signature[0] === 0x89 ? await doc.embedPng(o.signature) : await doc.embedJpg(o.signature);
-      const page = doc.getPage(o.signaturePage - 1),
-        visual = visualPage(page),
-        { width, height } = visual;
-      const iw = o.signatureWidth,
-        ih = (iw * image.height) / image.width;
-      if (
-        ![iw, o.signatureX, o.signatureY].every(Number.isFinite) ||
-        iw <= 0 ||
-        o.signatureX < 0 ||
-        o.signatureY < 0 ||
-        o.signatureX + iw > width ||
-        o.signatureY + ih > height
-      )
-        throw new Error('The signature must fit inside the page. Adjust its width and position.');
-      page.drawImage(image, {
-        ...visual.point(o.signatureX, o.signatureY),
-        width: iw,
-        height: ih,
-        rotate: degrees(visual.rotation),
-      });
+      const caption = (o.signatureCaption || '').trim();
+      const captionFont = caption ? await doc.embedFont(StandardFonts.Helvetica) : null;
+      if (caption && captionFont) ensureText(caption, captionFont);
+      for (const pageIdx of targetPages) {
+        const page = doc.getPage(pageIdx),
+          visual = visualPage(page),
+          { width, height } = visual;
+        const iw = o.signatureWidth,
+          ih = (iw * image.height) / image.width;
+        const preset = o.signaturePreset || 'custom';
+        const pad = 42;
+        const sx =
+          preset === 'bottom-right' || preset === 'top-right'
+            ? Math.max(12, width - iw - pad)
+            : preset === 'bottom-left'
+              ? pad
+              : preset === 'bottom-center'
+                ? Math.max(12, (width - iw) / 2)
+                : o.signatureX;
+        const sy =
+          preset === 'top-right'
+            ? Math.max(12, height - ih - pad)
+            : preset !== 'custom'
+              ? pad + (caption ? 14 : 0)
+              : o.signatureY;
+        if (
+          ![iw, sx, sy].every(Number.isFinite) ||
+          iw <= 0 ||
+          sx < 0 ||
+          sy < 0 ||
+          sx + iw > width ||
+          sy + ih > height
+        )
+          throw new Error('The signature must fit inside the page. Adjust its width and position.');
+        page.drawImage(image, {
+          ...visual.point(sx, sy),
+          width: iw,
+          height: ih,
+          rotate: degrees(visual.rotation),
+        });
+        if (caption && captionFont) {
+          page.drawText(caption, {
+            ...visual.point(sx, Math.max(10, sy - 13)),
+            size: 9,
+            font: captionFont,
+            color: rgb(0.24, 0.3, 0.28),
+            rotate: degrees(visual.rotation),
+          });
+        }
+      }
     }
     const output = await pdfResult(doc, `${base}_${id}`);
     if (id === 'compress') {

@@ -1,0 +1,943 @@
+#!/usr/bin/env node
+/**
+ * PrivatePDF v3.2.3 — Full-Suite Per-Tool Editing & Live Preview Upgrade
+ *
+ * Applies the remaining 4 frontend + annotation-engine upgrades cleanly inside
+ * your local privatepdf-application repository:
+ *   1. lib/engines/pdf-annotations.ts        (bold fonts, multi-stamp styles/layouts, add-text rotation/align, header/footer rules & {date})
+ *   2. app/_components/platform/SchemaFields.tsx (universal pro controls: color swatches, angle/opacity/quality sliders & presets, smart conditionals)
+ *   3. app/_components/platform/ToolPanel.tsx    (live miniature style previews for Stamp PDF, Header/Footer, Add Text, Image Watermark, Highlight)
+ *   4. app/_components/Workspace.tsx             (upgraded UI + live previews for Page Numbers, Bates, Text-to-PDF, and Sign PDF)
+ *
+ * Usage (from C:\Users\ahmed\privatepdf-application):
+ *   node apply-pro-tools-upgrade.mjs
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+const root = process.cwd();
+
+function replaceOnce(relPath, target, replacement, label) {
+  const full = path.join(root, relPath);
+  if (!fs.existsSync(full)) {
+    throw new Error(`File not found: ${relPath}. Run this script from your privatepdf-application repo root.`);
+  }
+  const raw = fs.readFileSync(full, 'utf8');
+  const norm = raw.replace(/\r\n/g, '\n');
+  if (norm.includes(replacement.trim().slice(0, 80)) && !norm.includes(target)) {
+    console.log(`  [skip] ${relPath} (${label}) already applied.`);
+    return;
+  }
+  if (!norm.includes(target)) {
+    throw new Error(`Target snippet not found in ${relPath} for "${label}".`);
+  }
+  const updated = norm.replace(target, replacement);
+  fs.writeFileSync(full, updated, 'utf8');
+  console.log(`  [ok]   ${relPath} (${label})`);
+}
+
+// ---------------------------------------------------------------------------
+// 1. lib/engines/pdf-annotations.ts
+// ---------------------------------------------------------------------------
+replaceOnce(
+  'lib/engines/pdf-annotations.ts',
+  `  const font = await doc.embedFont(
+    o.font === 'TimesRoman'
+      ? StandardFonts.TimesRoman
+      : o.font === 'Courier'
+        ? StandardFonts.Courier
+        : StandardFonts.Helvetica,
+  );`,
+  `  const fontLookup: Record<string, StandardFonts> = {
+    Helvetica: StandardFonts.Helvetica,
+    'Helvetica-Bold': StandardFonts.HelveticaBold,
+    TimesRoman: StandardFonts.TimesRoman,
+    'TimesRoman-Bold': StandardFonts.TimesRomanBold,
+    Courier: StandardFonts.Courier,
+    'Courier-Bold': StandardFonts.CourierBold,
+  };
+  const font = await doc.embedFont(fontLookup[String(o.font || 'Helvetica')] || StandardFonts.Helvetica);`,
+  'bold font support',
+);
+
+replaceOnce(
+  'lib/engines/pdf-annotations.ts',
+  `    } else if (operation === 'header-footer') {
+      const tokens = (value: unknown) =>
+        String(value || '').replace(/\\{(page|pages|file)\\}/g, (_, key: string) =>
+          key === 'page'
+            ? String(index + 1)
+            : key === 'pages'
+              ? String(doc.getPageCount())
+              : filename,
+        );
+      for (const [text, top] of [
+        [tokens(o.header), Number(o.margin || 24)],
+        [tokens(o.footer), frame.height - Number(o.margin || 24) - size],
+      ] as [string, number][]) {
+        if (!text) continue;
+        const width = font.widthOfTextAtSize(supportedText(font, text), size);
+        const left =
+          o.align === 'left'
+            ? Number(o.margin || 24)
+            : o.align === 'right'
+              ? frame.width - Number(o.margin || 24) - width
+              : (frame.width - width) / 2;
+        drawText(page, font, text, left, top, size, color);
+      }
+    } else if (operation === 'stamp') {
+      const text = String(o.stamp || 'APPROVED') + (o.reference ? ' · ' + String(o.reference) : ''),
+        left = Number(o.left ?? 36),
+        top = Number(o.top ?? 36);
+      const width = font.widthOfTextAtSize(supportedText(font, text), size) + 16,
+        height = size + 16;
+      const b = visualRectangle(page, left, top, width, height);
+      page.drawRectangle({
+        ...b,
+        borderColor: color,
+        borderWidth: 1.5,
+        opacity: Number(o.opacity ?? 1),
+      });
+      drawText(page, font, text, left + 8, top + 6, size, color, Number(o.opacity ?? 1));
+    } else if (operation === 'add-text') {
+      const lines = String(o.text || '').split(/\\r?\\n/);
+      if (!lines.some((x) => x.trim()) || lines.length > 100 || String(o.text).length > 10000)
+        throw new Error('Enter 1–100 lines of text, up to 10,000 characters.');
+      lines.forEach((line, i) =>
+        drawText(
+          page,
+          font,
+          line,
+          Number(o.left ?? 36),
+          Number(o.top ?? 36) + i * size * 1.3,
+          size,
+          color,
+          Number(o.opacity ?? 1),
+        ),
+      );`,
+  `    } else if (operation === 'header-footer') {
+      const today = new Date().toLocaleDateString('en-CA');
+      const tokens = (value: unknown) =>
+        String(value || '').replace(/\\{(page|pages|file|date)\\}/g, (_, key: string) =>
+          key === 'page'
+            ? String(index + 1)
+            : key === 'pages'
+              ? String(doc.getPageCount())
+              : key === 'date'
+                ? today
+                : filename,
+        );
+      const margin = Number(o.margin || 24);
+      const headerText = tokens(o.header);
+      const footerText = tokens(o.footer);
+      for (const [text, top, isHeader] of [
+        [headerText, margin, true],
+        [footerText, frame.height - margin - size, false],
+      ] as [string, number, boolean][]) {
+        if (!text) continue;
+        const width = font.widthOfTextAtSize(supportedText(font, text), size);
+        const left =
+          o.align === 'left'
+            ? margin
+            : o.align === 'right'
+              ? frame.width - margin - width
+              : (frame.width - width) / 2;
+        drawText(page, font, text, left, top, size, color);
+        if (o.showRule) {
+          const ruleTop = isHeader ? top + size + 6 : top - 6;
+          const ruleRect = visualRectangle(page, margin, ruleTop, Math.max(10, frame.width - margin * 2), 0.75);
+          page.drawRectangle({ ...ruleRect, color, opacity: 0.35 });
+        }
+      }
+    } else if (operation === 'stamp') {
+      const baseLabel = String(o.customText || '').trim() || String(o.stamp || 'APPROVED');
+      const text = baseLabel + (o.reference ? ' · ' + String(o.reference) : '');
+      supportedText(font, text);
+      const stampW = font.widthOfTextAtSize(text, size) + 20;
+      const stampH = size + 16;
+      const opacity = Number(o.opacity ?? 0.85);
+      const angleDeg = Number.isFinite(Number(o.angle)) ? Number(o.angle) : 0;
+      const placement = String(o.placement || 'custom');
+      const style = String(o.style || 'boxed');
+      const pad = 34;
+
+      const drawStampAt = (leftPos: number, topPos: number) => {
+        const clampedLeft = Math.max(8, Math.min(frame.width - stampW - 8, leftPos));
+        const clampedTop = Math.max(8, Math.min(frame.height - stampH - 8, topPos));
+        const b = visualRectangle(page, clampedLeft, clampedTop, stampW, stampH);
+        if (style === 'filled') {
+          page.drawRectangle({ ...b, color, opacity: opacity * 0.14 });
+          page.drawRectangle({ ...b, borderColor: color, borderWidth: 1.5, opacity });
+        } else if (style === 'double-border') {
+          page.drawRectangle({ ...b, borderColor: color, borderWidth: 2, opacity });
+          const inner = visualRectangle(page, clampedLeft + 3, clampedTop + 3, stampW - 6, stampH - 6);
+          page.drawRectangle({ ...inner, borderColor: color, borderWidth: 0.75, opacity });
+        } else if (style !== 'plain') {
+          page.drawRectangle({ ...b, borderColor: color, borderWidth: 1.5, opacity });
+        }
+        const pt = frame.point(clampedLeft + 10, clampedTop + size + 5);
+        page.drawText(text, {
+          ...pt,
+          font,
+          size,
+          color,
+          opacity,
+          rotate: degrees(frame.rotation + angleDeg),
+        });
+      };
+
+      if (placement === 'top-right') drawStampAt(frame.width - stampW - pad, pad);
+      else if (placement === 'top-left') drawStampAt(pad, pad);
+      else if (placement === 'bottom-right') drawStampAt(frame.width - stampW - pad, frame.height - stampH - pad);
+      else if (placement === 'bottom-left') drawStampAt(pad, frame.height - stampH - pad);
+      else if (placement === 'center') drawStampAt((frame.width - stampW) / 2, (frame.height - stampH) / 2);
+      else if (placement === 'grid-2x2') {
+        for (let r = 0; r < 2; r++) {
+          for (let c = 0; c < 2; c++) {
+            drawStampAt(pad + (frame.width - pad * 2 - stampW) * c, pad + (frame.height - pad * 2 - stampH) * r);
+          }
+        }
+      } else if (placement === 'diagonal-repeat') {
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 2; c++) {
+            const lx = pad + ((frame.width - pad * 2 - stampW) * (c + (r % 2 === 1 ? 0.35 : 0))) / 1.35;
+            const ty = pad + ((frame.height - pad * 2 - stampH) * r) / 2;
+            drawStampAt(lx, ty);
+          }
+        }
+      } else {
+        drawStampAt(Number(o.left ?? 36), Number(o.top ?? 36));
+      }
+    } else if (operation === 'add-text') {
+      const lines = String(o.text || '').split(/\\r?\\n/);
+      if (!lines.some((x) => x.trim()) || lines.length > 100 || String(o.text).length > 10000)
+        throw new Error('Enter 1–100 lines of text, up to 10,000 characters.');
+      const align = String(o.align || 'left');
+      const angleDeg = Number.isFinite(Number(o.angle)) ? Number(o.angle) : 0;
+      const lineGap = Math.max(1, Math.min(2.5, Number(o.lineHeight || 1.3)));
+      const baseLeft = Number(o.left ?? 36);
+      const baseTop = Number(o.top ?? 36);
+      const opacity = Number(o.opacity ?? 1);
+      lines.forEach((line, i) => {
+        if (!line) return;
+        supportedText(font, line);
+        const lw = font.widthOfTextAtSize(line, size);
+        const x =
+          align === 'center'
+            ? Math.max(8, (frame.width - lw) / 2)
+            : align === 'right'
+              ? Math.max(8, frame.width - baseLeft - lw)
+              : baseLeft;
+        const y = baseTop + i * size * lineGap;
+        const p = frame.point(x, y + size);
+        page.drawText(line, {
+          ...p,
+          font,
+          size,
+          color,
+          opacity,
+          rotate: degrees(frame.rotation + angleDeg),
+        });
+      });`,
+  'header-footer, stamp, and add-text engines',
+);
+
+// ---------------------------------------------------------------------------
+// 2. app/_components/platform/SchemaFields.tsx (Universal Pro Controls)
+// ---------------------------------------------------------------------------
+const schemaFieldsContent = `'use client';
+import { useId, useState } from 'react';
+import type { OptionDefinition, Settings } from '@/lib/platform/types';
+
+const COLOR_SWATCHES = [
+  { name: 'Forest Ink', hex: '#1f3a33' },
+  { name: 'Crimson', hex: '#9e2a2b' },
+  { name: 'Navy Legal', hex: '#1e3a5f' },
+  { name: 'Slate', hex: '#4b5563' },
+  { name: 'Antique Brass', hex: '#80643c' },
+  { name: 'Highlight Yellow', hex: '#ffdc4a' },
+  { name: 'Pure White', hex: '#ffffff' },
+];
+
+export function SchemaFields({
+  schema,
+  value,
+  onChange,
+}: {
+  schema: OptionDefinition[];
+  value: Settings;
+  onChange: (value: Settings) => void;
+}) {
+  const prefix = useId();
+  const [advanced, setAdvanced] = useState(false);
+
+  const isVisible = (o: OptionDefinition) => {
+    if (!advanced && o.advanced) return false;
+    // Smart conditional visibility so forms stay clean and contextual
+    if ((o.key === 'rows' || o.key === 'cols') && 'layout' in value && value.layout !== 'custom-grid') {
+      return false;
+    }
+    if ((o.key === 'left' || o.key === 'top') && 'placement' in value && value.placement !== 'custom') {
+      return false;
+    }
+    return true;
+  };
+
+  return (
+    <div className="schema-fields">
+      {schema.filter(isVisible).map((o) => {
+        const id = \`\${prefix}-\${o.key}\`,
+          hint = \`\${id}-hint\`;
+        const currentVal = value[o.key] ?? o.default;
+
+        if (o.type === 'checkbox') {
+          return (
+            <div className="field field-checkbox-wrap" key={o.key}>
+              <label className="field-checkbox" htmlFor={id}>
+                <input
+                  id={id}
+                  type="checkbox"
+                  checked={!!currentVal}
+                  aria-describedby={o.hint ? hint : undefined}
+                  onChange={(e) => onChange({ ...value, [o.key]: e.target.checked })}
+                />
+                <span>{o.label}</span>
+              </label>
+              {o.hint && <small id={hint}>{o.hint}</small>}
+            </div>
+          );
+        }
+
+        // Smart Color Swatch + Picker for any hex/color option across all tools
+        const isColorField =
+          o.type === 'text' &&
+          (o.key.toLowerCase().includes('color') ||
+            (typeof o.default === 'string' && /^#[0-9a-f]{3,6}$/i.test(o.default)));
+        if (isColorField) {
+          const hex = String(currentVal || '#1f3a33');
+          return (
+            <div className="field" key={o.key}>
+              <label htmlFor={id}>{o.label}</label>
+              <div className="wm-color-row">
+                {COLOR_SWATCHES.map((c) => (
+                  <button
+                    key={c.hex}
+                    type="button"
+                    className={\`wm-swatch \${hex.toLowerCase() === c.hex ? 'active' : ''}\`}
+                    style={{ backgroundColor: c.hex }}
+                    title={c.name}
+                    aria-label={\`Use \${c.name}\`}
+                    onClick={() => onChange({ ...value, [o.key]: c.hex })}
+                  />
+                ))}
+                <input
+                  id={id}
+                  type="color"
+                  className="wm-color-picker"
+                  value={/^#[0-9a-f]{6}$/i.test(hex) ? hex : '#1f3a33'}
+                  onChange={(e) => onChange({ ...value, [o.key]: e.target.value })}
+                />
+              </div>
+              {o.hint && <small id={hint}>{o.hint}</small>}
+            </div>
+          );
+        }
+
+        // Smart Orientation Presets + Slider for any angle option
+        if (o.type === 'number' && o.key === 'angle') {
+          const deg = Number.isFinite(Number(currentVal)) ? Number(currentVal) : 0;
+          return (
+            <div className="field" key={o.key}>
+              <label htmlFor={id}>
+                {o.label} · {deg}°
+              </label>
+              <div className="wm-chip-row" role="group" aria-label="Angle presets">
+                {[0, -12, 30, 45, -45, 90].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className={\`wm-chip \${deg === preset ? 'active' : ''}\`}
+                    onClick={() => onChange({ ...value, [o.key]: preset })}
+                  >
+                    {preset}°
+                  </button>
+                ))}
+              </div>
+              <input
+                id={id}
+                type="range"
+                min={o.min ?? -90}
+                max={o.max ?? 90}
+                step={1}
+                value={deg}
+                onChange={(e) => onChange({ ...value, [o.key]: Number(e.target.value) })}
+              />
+            </div>
+          );
+        }
+
+        // Smart Opacity Slider + Presets
+        if (o.type === 'number' && o.key === 'opacity') {
+          const op = Number.isFinite(Number(currentVal)) ? Number(currentVal) : 1;
+          return (
+            <div className="field" key={o.key}>
+              <label htmlFor={id}>
+                {o.label} · {Math.round(op * 100)}%
+              </label>
+              <div className="wm-chip-row" role="group" aria-label="Opacity presets">
+                {[0.2, 0.4, 0.65, 0.85, 1].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className={\`wm-chip \${Math.abs(op - preset) < 0.02 ? 'active' : ''}\`}
+                    onClick={() => onChange({ ...value, [o.key]: preset })}
+                  >
+                    {Math.round(preset * 100)}%
+                  </button>
+                ))}
+              </div>
+              <input
+                id={id}
+                type="range"
+                min={o.min ?? 0.05}
+                max={o.max ?? 1}
+                step={0.05}
+                value={op}
+                onChange={(e) => onChange({ ...value, [o.key]: Number(e.target.value) })}
+              />
+            </div>
+          );
+        }
+
+        // Smart Quality Slider + Presets (Images & Raster Compression)
+        if (o.type === 'number' && o.key === 'quality' && (o.max ?? 100) === 100) {
+          const q = Number.isFinite(Number(currentVal)) ? Number(currentVal) : 85;
+          return (
+            <div className="field" key={o.key}>
+              <label htmlFor={id}>
+                {o.label} · {q}%
+              </label>
+              <div className="wm-chip-row" role="group" aria-label="Quality presets">
+                {[60, 75, 85, 95].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className={\`wm-chip \${q === preset ? 'active' : ''}\`}
+                    onClick={() => onChange({ ...value, [o.key]: preset })}
+                  >
+                    {preset}%
+                  </button>
+                ))}
+              </div>
+              <input
+                id={id}
+                type="range"
+                min={o.min ?? 10}
+                max={100}
+                step={1}
+                value={q}
+                onChange={(e) => onChange({ ...value, [o.key]: Number(e.target.value) })}
+              />
+            </div>
+          );
+        }
+
+        return (
+          <div className={o.type === 'textarea' ? 'field field-full' : 'field'} key={o.key}>
+            <label htmlFor={id}>{o.label}</label>
+            {o.type === 'select' ? (
+              <select
+                id={id}
+                value={String(currentVal)}
+                aria-describedby={o.hint ? hint : undefined}
+                onChange={(e) => onChange({ ...value, [o.key]: e.target.value })}
+              >
+                {o.choices?.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            ) : o.type === 'textarea' ? (
+              <textarea
+                id={id}
+                value={String(currentVal)}
+                aria-describedby={o.hint ? hint : undefined}
+                onChange={(e) => onChange({ ...value, [o.key]: e.target.value })}
+              />
+            ) : (
+              <input
+                id={id}
+                type={o.type === 'number' ? 'number' : 'text'}
+                value={String(currentVal)}
+                min={o.min}
+                max={o.max}
+                step={o.step}
+                aria-describedby={o.hint ? hint : undefined}
+                onChange={(e) =>
+                  onChange({
+                    ...value,
+                    [o.key]: o.type === 'number' ? e.target.valueAsNumber : e.target.value,
+                  })
+                }
+              />
+            )}{' '}
+            {o.hint && <small id={hint}>{o.hint}</small>}
+          </div>
+        );
+      })}
+      {schema.some((o) => o.advanced) && (
+        <button
+          type="button"
+          className="text-button field-full"
+          onClick={() => setAdvanced(!advanced)}
+        >
+          {advanced ? 'Hide advanced options' : 'Advanced options'}
+        </button>
+      )}
+    </div>
+  );
+}
+`;
+fs.writeFileSync(path.join(root, 'app/_components/platform/SchemaFields.tsx'), schemaFieldsContent, 'utf8');
+console.log('  [ok]   app/_components/platform/SchemaFields.tsx (universal pro controls)');
+
+// ---------------------------------------------------------------------------
+// 3. app/_components/platform/ToolPanel.tsx (Live Tool Style Preview)
+// ---------------------------------------------------------------------------
+replaceOnce(
+  'app/_components/platform/ToolPanel.tsx',
+  `          <SchemaFields
+            schema={tool.optionsSchema.filter((o) => !['layout', 'fields'].includes(o.key))}
+            value={settings}
+            onChange={setSettings}
+          />`,
+  `          <SchemaFields
+            schema={tool.optionsSchema.filter((o) => !(tool.operation === 'organize' && o.key === 'layout') && o.key !== 'fields')}
+            value={settings}
+            onChange={setSettings}
+          />
+          {['pdf-stamp', 'pdf-header-footer', 'pdf-add-text', 'image-watermark'].includes(tool.id) && (
+            <div className="wm-preview-wrap" aria-label="Live tool preview">
+              <div className="wm-preview-meta">
+                <span className="eyebrow">LIVE STYLE PREVIEW</span>
+                <small>{tool.name}</small>
+              </div>
+              <div className="wm-preview-sheet">
+                {tool.id === 'pdf-header-footer' ? (
+                  <>
+                    {String(settings.header || '') && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: '10px',
+                          left: '12px',
+                          right: '12px',
+                          textAlign: (String(settings.align || 'center') as 'left' | 'center' | 'right'),
+                          color: String(settings.color || '#1f3a33'),
+                          fontSize: '9px',
+                          borderBottom: settings.showRule ? '1px solid currentColor' : 'none',
+                          paddingBottom: '4px',
+                        }}
+                      >
+                        {String(settings.header)}
+                      </div>
+                    )}
+                    {String(settings.footer || '') && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          bottom: '10px',
+                          left: '12px',
+                          right: '12px',
+                          textAlign: (String(settings.align || 'center') as 'left' | 'center' | 'right'),
+                          color: String(settings.color || '#1f3a33'),
+                          fontSize: '9px',
+                          borderTop: settings.showRule ? '1px solid currentColor' : 'none',
+                          paddingTop: '4px',
+                        }}
+                      >
+                        {String(settings.footer).replace('{page}', '1').replace('{pages}', '5').replace('{date}', new Date().toLocaleDateString('en-CA'))}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <span
+                    className="wm-preview-stamp"
+                    style={{
+                      left:
+                        settings.placement === 'top-left' || settings.placement === 'bottom-left' || settings.layout === 'top-left' || settings.layout === 'bottom-left'
+                          ? '26%'
+                          : settings.placement === 'top-right' || settings.placement === 'bottom-right' || settings.layout === 'top-right' || settings.layout === 'bottom-right'
+                            ? '74%'
+                            : '50%',
+                      top:
+                        settings.placement === 'top-left' || settings.placement === 'top-right' || settings.layout === 'top-left' || settings.layout === 'top-right'
+                          ? '16%'
+                          : settings.placement === 'bottom-left' || settings.placement === 'bottom-right' || settings.layout === 'bottom-left' || settings.layout === 'bottom-right'
+                            ? '84%'
+                            : '50%',
+                      color: String(settings.color || '#1f3a33'),
+                      opacity: Number(settings.opacity ?? 0.85),
+                      fontSize: \`\${Math.max(8, Math.min(18, Number(settings.fontSize || 18) * 0.55))}px\`,
+                      fontWeight: String(settings.font || settings.fontStyle || '').includes('Bold') || String(settings.fontStyle || '').includes('bold') ? 700 : 500,
+                      border:
+                        tool.id === 'pdf-stamp' && settings.style !== 'plain'
+                          ? settings.style === 'double-border'
+                            ? '3px double currentColor'
+                            : '1.5px solid currentColor'
+                          : 'none',
+                      padding: tool.id === 'pdf-stamp' ? '3px 7px' : '0',
+                      borderRadius: '3px',
+                      transform: \`translate(-50%, -50%) rotate(\${-Number(settings.angle || 0)}deg)\`,
+                    }}
+                  >
+                    {tool.id === 'pdf-stamp'
+                      ? (String(settings.customText || '').trim() || String(settings.stamp || 'APPROVED')) + (settings.reference ? \` · \${settings.reference}\` : '')
+                      : String(settings.text || 'Preview text').slice(0, 36)}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}`,
+  'live tool style preview + image-watermark layout fix',
+);
+
+// ---------------------------------------------------------------------------
+// 4. app/_components/Workspace.tsx (Page Numbers, Bates, Text-to-PDF, Sign PDF)
+// ---------------------------------------------------------------------------
+replaceOnce(
+  'app/_components/Workspace.tsx',
+  `                        {['numbers', 'bates'].includes(active) && (
+                          <>
+                            <Field label="Prefix">
+                              <input
+                                value={options.prefix}
+                                maxLength={40}
+                                onChange={(e) => patch('prefix', e.target.value)}
+                                placeholder={active === 'bates' ? 'CASE-' : 'Page '}
+                              />
+                            </Field>
+                            <NumberField
+                              label="Starting number"
+                              min={0}
+                              value={options.start}
+                              onChange={(n) => patch('start', n)}
+                            />
+                            {active === 'bates' && (
+                              <NumberField
+                                label="Number of digits"
+                                min={1}
+                                max={12}
+                                value={options.padding}
+                                onChange={(n) => patch('padding', n)}
+                              />
+                            )}
+                            <Field label="Footer alignment">
+                              <select
+                                value={options.position}
+                                onChange={(e) =>
+                                  patch('position', e.target.value as Options['position'])
+                                }
+                              >
+                                <option value="center">Center</option>
+                                <option value="left">Left</option>
+                                <option value="right">Right</option>
+                              </select>
+                            </Field>
+                          </>
+                        )}`,
+  `                        {['numbers', 'bates'].includes(active) && (
+                          <>
+                            <Field label="Prefix">
+                              <input
+                                value={options.prefix}
+                                maxLength={40}
+                                onChange={(e) => patch('prefix', e.target.value)}
+                                placeholder={active === 'bates' ? 'CASE-' : 'Page '}
+                              />
+                            </Field>
+                            <NumberField
+                              label="Starting number"
+                              min={0}
+                              value={options.start}
+                              onChange={(n) => patch('start', n)}
+                            />
+                            {active === 'bates' ? (
+                              <NumberField
+                                label="Number of digits"
+                                min={1}
+                                max={12}
+                                value={options.padding}
+                                onChange={(n) => patch('padding', n)}
+                              />
+                            ) : (
+                              <Field label="Number format">
+                                <select
+                                  value={options.numberFormat}
+                                  onChange={(e) =>
+                                    patch('numberFormat', e.target.value as Options['numberFormat'])
+                                  }
+                                >
+                                  <option value="plain">1, 2, 3…</option>
+                                  <option value="of-total">1 / 10</option>
+                                  <option value="page-of">Page 1 of 10</option>
+                                  <option value="dash">- 1 -</option>
+                                </select>
+                              </Field>
+                            )}
+                            <Field label="Vertical placement">
+                              <select
+                                value={options.numberPlacement}
+                                onChange={(e) =>
+                                  patch(
+                                    'numberPlacement',
+                                    e.target.value as Options['numberPlacement'],
+                                  )
+                                }
+                              >
+                                <option value="bottom">Footer (bottom)</option>
+                                <option value="top">Header (top)</option>
+                              </select>
+                            </Field>
+                            <Field label="Horizontal alignment">
+                              <select
+                                value={options.position}
+                                onChange={(e) =>
+                                  patch('position', e.target.value as Options['position'])
+                                }
+                              >
+                                <option value="center">Center</option>
+                                <option value="left">Left</option>
+                                <option value="right">Right</option>
+                              </select>
+                            </Field>
+                            <Field label="Font style">
+                              <select
+                                value={options.numberFont}
+                                onChange={(e) =>
+                                  patch('numberFont', e.target.value as Options['numberFont'])
+                                }
+                              >
+                                <option value="sans">Helvetica Regular</option>
+                                <option value="sans-bold">Helvetica Bold</option>
+                                <option value="serif">Times Roman</option>
+                                <option value="serif-bold">Times Bold</option>
+                                <option value="mono">Courier Bold</option>
+                              </select>
+                            </Field>
+                            <NumberField
+                              label="Font size (pt)"
+                              min={6}
+                              max={28}
+                              value={options.numberSize}
+                              onChange={(n) => patch('numberSize', n)}
+                            />
+                            <div className="field">
+                              <label>Color</label>
+                              <div className="wm-color-row">
+                                {['#264a40', '#1e3a5f', '#4b5563', '#9e2a2b', '#80643c'].map((hex) => (
+                                  <button
+                                    key={hex}
+                                    type="button"
+                                    className={\`wm-swatch \${options.numberColor.toLowerCase() === hex ? 'active' : ''}\`}
+                                    style={{ backgroundColor: hex }}
+                                    onClick={() => patch('numberColor', hex)}
+                                  />
+                                ))}
+                                <input
+                                  type="color"
+                                  className="wm-color-picker"
+                                  value={options.numberColor}
+                                  onChange={(e) => patch('numberColor', e.target.value)}
+                                />
+                              </div>
+                            </div>
+                          </>
+                        )}`,
+  'Page Numbers & Bates styling UI',
+);
+
+replaceOnce(
+  'app/_components/Workspace.tsx',
+  `                        {active === 'text-pdf' && (
+                          <div className="full">
+                            <Field
+                              label="Your document text"
+                              hint="Latin characters supported. Long text flows onto new pages."
+                            >
+                              <textarea
+                                rows={12}
+                                value={options.text}
+                                maxLength={200000}
+                                onChange={(e) => patch('text', e.target.value)}
+                                placeholder="Every good document starts with a few words…"
+                              />
+                            </Field>
+                          </div>
+                        )}`,
+  `                        {active === 'text-pdf' && (
+                          <>
+                            <Field label="Document title (optional)" hint="Printed as a classical header banner on page 1.">
+                              <input
+                                value={options.textTitle}
+                                onChange={(e) => patch('textTitle', e.target.value)}
+                                placeholder="Quarterly Executive Brief"
+                              />
+                            </Field>
+                            <Field label="Font family">
+                              <select
+                                value={options.textFont}
+                                onChange={(e) => patch('textFont', e.target.value as Options['textFont'])}
+                              >
+                                <option value="serif">Times Roman (Editorial)</option>
+                                <option value="sans">Helvetica (Modern)</option>
+                                <option value="mono">Courier (Monospace)</option>
+                              </select>
+                            </Field>
+                            <NumberField
+                              label="Font size (pt)"
+                              min={8}
+                              max={20}
+                              value={options.textSize}
+                              onChange={(n) => patch('textSize', n)}
+                            />
+                            <Field label="Margins">
+                              <select
+                                value={options.textMargin}
+                                onChange={(e) => patch('textMargin', Number(e.target.value))}
+                              >
+                                <option value={36}>Compact (0.5 in)</option>
+                                <option value={54}>Standard (0.75 in)</option>
+                                <option value={72}>Executive Wide (1 in)</option>
+                              </select>
+                            </Field>
+                            <Field label={\`Line spacing · \${options.textLineHeight}×\`}>
+                              <input
+                                type="range"
+                                min={1.2}
+                                max={2.0}
+                                step={0.1}
+                                value={options.textLineHeight}
+                                onChange={(e) => patch('textLineHeight', Number(e.target.value))}
+                              />
+                            </Field>
+                            <div className="field field-checkbox-wrap">
+                              <label className="field-checkbox">
+                                <input
+                                  type="checkbox"
+                                  checked={options.textPageNumbers}
+                                  onChange={(e) => patch('textPageNumbers', e.target.checked)}
+                                />
+                                <span>Add centered page numbers</span>
+                              </label>
+                            </div>
+                            <div className="full">
+                              <Field
+                                label="Your document text"
+                                hint="Latin characters supported. Long text flows onto new pages."
+                              >
+                                <textarea
+                                  rows={12}
+                                  value={options.text}
+                                  maxLength={200000}
+                                  onChange={(e) => patch('text', e.target.value)}
+                                  placeholder="Every good document starts with a few words…"
+                                />
+                              </Field>
+                            </div>
+                          </>
+                        )}`,
+  'Text-to-PDF editorial styling UI',
+);
+
+replaceOnce(
+  'app/_components/Workspace.tsx',
+  `                            <NumberField
+                              label="Page number"
+                              min={1}
+                              value={options.signaturePage}
+                              onChange={(n) => patch('signaturePage', n)}
+                            />
+                            <NumberField
+                              label="Width (points)"
+                              min={10}
+                              value={options.signatureWidth}
+                              onChange={(n) => patch('signatureWidth', n)}
+                            />
+                            <NumberField
+                              label="From left (points)"
+                              value={options.signatureX}
+                              onChange={(n) => patch('signatureX', n)}
+                            />
+                            <NumberField
+                              label="From bottom (points)"
+                              value={options.signatureY}
+                              onChange={(n) => patch('signatureY', n)}
+                            />`,
+  `                            <Field label="Apply to pages">
+                              <select
+                                value={options.signatureScope}
+                                onChange={(e) =>
+                                  patch('signatureScope', e.target.value as Options['signatureScope'])
+                                }
+                              >
+                                <option value="single">Specific page</option>
+                                <option value="last">Last page</option>
+                                <option value="all">Every page</option>
+                              </select>
+                            </Field>
+                            {options.signatureScope === 'single' && (
+                              <NumberField
+                                label="Page number"
+                                min={1}
+                                value={options.signaturePage}
+                                onChange={(n) => patch('signaturePage', n)}
+                              />
+                            )}
+                            <Field label="Position preset">
+                              <select
+                                value={options.signaturePreset}
+                                onChange={(e) =>
+                                  patch('signaturePreset', e.target.value as Options['signaturePreset'])
+                                }
+                              >
+                                <option value="bottom-right">Bottom right</option>
+                                <option value="bottom-left">Bottom left</option>
+                                <option value="bottom-center">Bottom center</option>
+                                <option value="top-right">Top right</option>
+                                <option value="custom">Custom X / Y coordinates</option>
+                              </select>
+                            </Field>
+                            <NumberField
+                              label="Width (points)"
+                              min={10}
+                              value={options.signatureWidth}
+                              onChange={(n) => patch('signatureWidth', n)}
+                            />
+                            <Field label="Signer caption / date (optional)" hint="Printed cleanly below the signature.">
+                              <input
+                                value={options.signatureCaption}
+                                onChange={(e) => patch('signatureCaption', e.target.value)}
+                                placeholder="Signed by A. Yar · 2026-12-13"
+                              />
+                            </Field>
+                            {options.signaturePreset === 'custom' && (
+                              <>
+                                <NumberField
+                                  label="From left (points)"
+                                  value={options.signatureX}
+                                  onChange={(n) => patch('signatureX', n)}
+                                />
+                                <NumberField
+                                  label="From bottom (points)"
+                                  value={options.signatureY}
+                                  onChange={(n) => patch('signatureY', n)}
+                                />
+                              </>
+                            )}`,
+  'Sign PDF presets, scope, and caption UI',
+);
+
+console.log('\nAll 4 remaining files upgraded cleanly!');

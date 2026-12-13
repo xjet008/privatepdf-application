@@ -26,11 +26,25 @@ export type Options = {
   subject: string;
   clearMetadata: boolean;
   position: 'left' | 'center' | 'right';
+  numberPlacement: 'bottom' | 'top';
+  numberFormat: 'plain' | 'of-total' | 'page-of' | 'dash';
+  numberFont: 'sans' | 'sans-bold' | 'serif' | 'serif-bold' | 'mono';
+  numberSize: number;
+  numberColor: string;
+  textTitle: string;
+  textFont: 'serif' | 'sans' | 'mono';
+  textSize: number;
+  textLineHeight: number;
+  textMargin: number;
+  textPageNumbers: boolean;
   signature?: Uint8Array;
   signaturePage: number;
+  signatureScope: 'single' | 'last' | 'all';
+  signaturePreset: 'custom' | 'bottom-right' | 'bottom-left' | 'bottom-center' | 'top-right';
   signatureWidth: number;
   signatureX: number;
   signatureY: number;
+  signatureCaption: string;
   fields: Record<string, string | boolean>;
   business: string;
   customer: string;
@@ -67,10 +81,24 @@ export const defaults: Options = {
   subject: '',
   clearMetadata: false,
   position: 'center',
+  numberPlacement: 'bottom',
+  numberFormat: 'plain',
+  numberFont: 'sans',
+  numberSize: 10,
+  numberColor: '#264a40',
+  textTitle: '',
+  textFont: 'serif',
+  textSize: 12,
+  textLineHeight: 1.5,
+  textMargin: 54,
+  textPageNumbers: true,
   signaturePage: 1,
+  signatureScope: 'single',
+  signaturePreset: 'bottom-right',
   signatureWidth: 140,
   signatureX: 40,
   signatureY: 40,
+  signatureCaption: '',
   fields: {},
   business: '',
   customer: '',

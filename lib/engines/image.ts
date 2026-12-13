@@ -158,14 +158,85 @@ export async function processImages(
         }
       }
       if (operation === 'watermark') {
-        c.font = `${Number(o.fontSize)}px sans-serif`;
-        c.textAlign = 'right';
-        c.textBaseline = 'bottom';
+        const label = String(o.text || 'CONFIDENTIAL');
+        const fontSize = Math.max(8, Math.min(300, Number(o.fontSize || 32)));
+        const fontStyle = String(o.fontStyle || 'sans-bold');
+        const fontFamily = fontStyle.startsWith('serif')
+          ? 'Georgia, serif'
+          : fontStyle === 'mono'
+            ? 'monospace'
+            : 'sans-serif';
+        const weight = fontStyle.includes('bold') || fontStyle === 'mono' ? 'bold ' : '';
+        const italic = fontStyle.includes('italic') ? 'italic ' : '';
+        c.font = `${italic}${weight}${fontSize}px ${fontFamily}`;
         c.fillStyle = color(o.color, '#ffffff');
         c.strokeStyle = '#000000';
-        c.lineWidth = 2;
-        c.strokeText(String(o.text), width - 16, height - 16, Math.max(1, width - 32));
-        c.fillText(String(o.text), width - 16, height - 16, Math.max(1, width - 32));
+        c.lineWidth = Math.max(1.5, fontSize / 16);
+        const alpha = Number.isFinite(Number(o.opacity))
+          ? Math.max(0.05, Math.min(1, Number(o.opacity)))
+          : 0.75;
+        const angleDeg = Number.isFinite(Number(o.angle)) ? Number(o.angle) : 0;
+        const rad = (-angleDeg * Math.PI) / 180;
+        const layout = String(o.layout || 'bottom-right');
+        const useOutline = o.outline !== false;
+
+        const drawStamp = (
+          x: number,
+          y: number,
+          align: CanvasTextAlign = 'center',
+          baseline: CanvasTextBaseline = 'middle',
+        ) => {
+          c.save();
+          c.globalAlpha = alpha;
+          c.translate(x, y);
+          c.rotate(rad);
+          c.textAlign = align;
+          c.textBaseline = baseline;
+          const maxW = Math.max(1, width - 32);
+          if (useOutline) c.strokeText(label, 0, 0, maxW);
+          c.fillText(label, 0, 0, maxW);
+          c.restore();
+        };
+
+        const pad = Math.max(16, Math.round(fontSize * 0.6));
+        if (layout === 'bottom-right') drawStamp(width - pad, height - pad, 'right', 'bottom');
+        else if (layout === 'bottom-left') drawStamp(pad, height - pad, 'left', 'bottom');
+        else if (layout === 'top-right') drawStamp(width - pad, pad, 'right', 'top');
+        else if (layout === 'top-left') drawStamp(pad, pad, 'left', 'top');
+        else if (layout === 'center') drawStamp(width / 2, height / 2);
+        else if (layout === 'diagonal-repeat') {
+          const measured = Math.max(c.measureText(label).width, fontSize * 3);
+          const stepX = Math.max(measured + 64, width / 3);
+          const stepY = Math.max(fontSize * 3.4, height / 4);
+          let rowIdx = 0;
+          for (let cy = stepY * 0.5; cy < height + stepY * 0.25; cy += stepY) {
+            const offset = rowIdx % 2 === 1 ? stepX * 0.5 : 0;
+            for (let cx = stepX * 0.35 + offset; cx < width + stepX * 0.25; cx += stepX) {
+              drawStamp(cx, cy);
+            }
+            rowIdx++;
+          }
+        } else {
+          const rows =
+            layout === 'grid-2x2'
+              ? 2
+              : layout === 'grid-3x3'
+                ? 3
+                : Math.max(1, Math.min(8, Math.round(Number(o.rows || 3))));
+          const cols =
+            layout === 'grid-2x2'
+              ? 2
+              : layout === 'grid-3x3'
+                ? 3
+                : Math.max(1, Math.min(8, Math.round(Number(o.cols || 2))));
+          for (let r = 0; r < rows; r++) {
+            const cy = rows === 1 ? height / 2 : pad + ((height - pad * 2) * (r + 0.5)) / rows;
+            for (let col = 0; col < cols; col++) {
+              const cx = cols === 1 ? width / 2 : pad + ((width - pad * 2) * (col + 0.5)) / cols;
+              drawStamp(cx, cy);
+            }
+          }
+        }
       }
       ctx.progress({ stage: `Encoding ${f.name}`, completed: i, total: inputs.length });
       let blob = await canvas.convertToBlob({

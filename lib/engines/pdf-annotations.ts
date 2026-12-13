@@ -124,13 +124,15 @@ export async function annotatePdf(
   filename: string,
   image?: EngineInput,
 ) {
-  const font = await doc.embedFont(
-    o.font === 'TimesRoman'
-      ? StandardFonts.TimesRoman
-      : o.font === 'Courier'
-        ? StandardFonts.Courier
-        : StandardFonts.Helvetica,
-  );
+  const fontLookup: Record<string, StandardFonts> = {
+    Helvetica: StandardFonts.Helvetica,
+    'Helvetica-Bold': StandardFonts.HelveticaBold,
+    TimesRoman: StandardFonts.TimesRoman,
+    'TimesRoman-Bold': StandardFonts.TimesRomanBold,
+    Courier: StandardFonts.Courier,
+    'Courier-Bold': StandardFonts.CourierBold,
+  };
+  const font = await doc.embedFont(fontLookup[String(o.font || 'Helvetica')] || StandardFonts.Helvetica);
   const color = pdfColor(o.color),
     size = Number(o.fontSize || 14);
   if (operation === 'create-form') {
@@ -225,58 +227,129 @@ export async function annotatePdf(
           removed++;
         }
     } else if (operation === 'header-footer') {
+      const today = new Date().toLocaleDateString('en-CA');
       const tokens = (value: unknown) =>
-        String(value || '').replace(/\{(page|pages|file)\}/g, (_, key: string) =>
+        String(value || '').replace(/\{(page|pages|file|date)\}/g, (_, key: string) =>
           key === 'page'
             ? String(index + 1)
             : key === 'pages'
               ? String(doc.getPageCount())
-              : filename,
+              : key === 'date'
+                ? today
+                : filename,
         );
-      for (const [text, top] of [
-        [tokens(o.header), Number(o.margin || 24)],
-        [tokens(o.footer), frame.height - Number(o.margin || 24) - size],
-      ] as [string, number][]) {
+      const margin = Number(o.margin || 24);
+      const headerText = tokens(o.header);
+      const footerText = tokens(o.footer);
+      for (const [text, top, isHeader] of [
+        [headerText, margin, true],
+        [footerText, frame.height - margin - size, false],
+      ] as [string, number, boolean][]) {
         if (!text) continue;
         const width = font.widthOfTextAtSize(supportedText(font, text), size);
         const left =
           o.align === 'left'
-            ? Number(o.margin || 24)
+            ? margin
             : o.align === 'right'
-              ? frame.width - Number(o.margin || 24) - width
+              ? frame.width - margin - width
               : (frame.width - width) / 2;
         drawText(page, font, text, left, top, size, color);
+        if (o.showRule) {
+          const ruleTop = isHeader ? top + size + 6 : top - 6;
+          const ruleRect = visualRectangle(page, margin, ruleTop, Math.max(10, frame.width - margin * 2), 0.75);
+          page.drawRectangle({ ...ruleRect, color, opacity: 0.35 });
+        }
       }
     } else if (operation === 'stamp') {
-      const text = String(o.stamp || 'APPROVED') + (o.reference ? ' · ' + String(o.reference) : ''),
-        left = Number(o.left ?? 36),
-        top = Number(o.top ?? 36);
-      const width = font.widthOfTextAtSize(supportedText(font, text), size) + 16,
-        height = size + 16;
-      const b = visualRectangle(page, left, top, width, height);
-      page.drawRectangle({
-        ...b,
-        borderColor: color,
-        borderWidth: 1.5,
-        opacity: Number(o.opacity ?? 1),
-      });
-      drawText(page, font, text, left + 8, top + 6, size, color, Number(o.opacity ?? 1));
+      const baseLabel = String(o.customText || '').trim() || String(o.stamp || 'APPROVED');
+      const text = baseLabel + (o.reference ? ' · ' + String(o.reference) : '');
+      supportedText(font, text);
+      const stampW = font.widthOfTextAtSize(text, size) + 20;
+      const stampH = size + 16;
+      const opacity = Number(o.opacity ?? 0.85);
+      const angleDeg = Number.isFinite(Number(o.angle)) ? Number(o.angle) : 0;
+      const placement = String(o.placement || 'custom');
+      const style = String(o.style || 'boxed');
+      const pad = 34;
+
+      const drawStampAt = (leftPos: number, topPos: number) => {
+        const clampedLeft = Math.max(8, Math.min(frame.width - stampW - 8, leftPos));
+        const clampedTop = Math.max(8, Math.min(frame.height - stampH - 8, topPos));
+        const b = visualRectangle(page, clampedLeft, clampedTop, stampW, stampH);
+        if (style === 'filled') {
+          page.drawRectangle({ ...b, color, opacity: opacity * 0.14 });
+          page.drawRectangle({ ...b, borderColor: color, borderWidth: 1.5, opacity });
+        } else if (style === 'double-border') {
+          page.drawRectangle({ ...b, borderColor: color, borderWidth: 2, opacity });
+          const inner = visualRectangle(page, clampedLeft + 3, clampedTop + 3, stampW - 6, stampH - 6);
+          page.drawRectangle({ ...inner, borderColor: color, borderWidth: 0.75, opacity });
+        } else if (style !== 'plain') {
+          page.drawRectangle({ ...b, borderColor: color, borderWidth: 1.5, opacity });
+        }
+        const pt = frame.point(clampedLeft + 10, clampedTop + size + 5);
+        page.drawText(text, {
+          ...pt,
+          font,
+          size,
+          color,
+          opacity,
+          rotate: degrees(frame.rotation + angleDeg),
+        });
+      };
+
+      if (placement === 'top-right') drawStampAt(frame.width - stampW - pad, pad);
+      else if (placement === 'top-left') drawStampAt(pad, pad);
+      else if (placement === 'bottom-right') drawStampAt(frame.width - stampW - pad, frame.height - stampH - pad);
+      else if (placement === 'bottom-left') drawStampAt(pad, frame.height - stampH - pad);
+      else if (placement === 'center') drawStampAt((frame.width - stampW) / 2, (frame.height - stampH) / 2);
+      else if (placement === 'grid-2x2') {
+        for (let r = 0; r < 2; r++) {
+          for (let c = 0; c < 2; c++) {
+            drawStampAt(pad + ((frame.width - pad * 2 - stampW) * c), pad + ((frame.height - pad * 2 - stampH) * r));
+          }
+        }
+      } else if (placement === 'diagonal-repeat') {
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 2; c++) {
+            const lx = pad + ((frame.width - pad * 2 - stampW) * (c + (r % 2 === 1 ? 0.35 : 0))) / 1.35;
+            const ty = pad + ((frame.height - pad * 2 - stampH) * r) / 2;
+            drawStampAt(lx, ty);
+          }
+        }
+      } else {
+        drawStampAt(Number(o.left ?? 36), Number(o.top ?? 36));
+      }
     } else if (operation === 'add-text') {
       const lines = String(o.text || '').split(/\r?\n/);
       if (!lines.some((x) => x.trim()) || lines.length > 100 || String(o.text).length > 10000)
         throw new Error('Enter 1–100 lines of text, up to 10,000 characters.');
-      lines.forEach((line, i) =>
-        drawText(
-          page,
+      const align = String(o.align || 'left');
+      const angleDeg = Number.isFinite(Number(o.angle)) ? Number(o.angle) : 0;
+      const lineGap = Math.max(1, Math.min(2.5, Number(o.lineHeight || 1.3)));
+      const baseLeft = Number(o.left ?? 36);
+      const baseTop = Number(o.top ?? 36);
+      const opacity = Number(o.opacity ?? 1);
+      lines.forEach((line, i) => {
+        if (!line) return;
+        supportedText(font, line);
+        const lw = font.widthOfTextAtSize(line, size);
+        const x =
+          align === 'center'
+            ? Math.max(8, (frame.width - lw) / 2)
+            : align === 'right'
+              ? Math.max(8, frame.width - baseLeft - lw)
+              : baseLeft;
+        const y = baseTop + i * size * lineGap;
+        const p = frame.point(x, y + size);
+        page.drawText(line, {
+          ...p,
           font,
-          line,
-          Number(o.left ?? 36),
-          Number(o.top ?? 36) + i * size * 1.3,
           size,
           color,
-          Number(o.opacity ?? 1),
-        ),
-      );
+          opacity,
+          rotate: degrees(frame.rotation + angleDeg),
+        });
+      });
     } else {
       const left = Number(o.left ?? 36),
         top = Number(o.top ?? 36),
