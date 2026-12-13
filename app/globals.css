@@ -1166,7 +1166,7 @@ fieldset {
   color: var(--muted);
   line-height: 1.6;
 }
-.field input:not([type='range']),
+.field input:not([type='range']):not([type='checkbox']),
 .field select,
 .field textarea {
   width: 100%;
@@ -1180,6 +1180,38 @@ fieldset {
 .field textarea {
   resize: vertical;
   line-height: 1.7;
+  min-height: 88px;
+}
+.field-full {
+  grid-column: 1 / -1;
+}
+.field-checkbox-wrap {
+  justify-content: flex-end;
+}
+.field-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 39px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--ink);
+  cursor: pointer;
+  font-weight: 500;
+  user-select: none;
+}
+.field-checkbox:hover {
+  border-color: var(--green);
+}
+.field-checkbox input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--green);
+  cursor: pointer;
 }
 .field input[type='range'] {
   accent-color: var(--green);
@@ -1192,6 +1224,8 @@ fieldset {
   font-size: 11px;
 }
 .checkbox input {
+  width: 16px;
+  height: 16px;
   accent-color: var(--green);
 }
 .operation-note {
@@ -2136,6 +2170,14 @@ fieldset {
 .status-failed {
   background: #f9e6e6;
   color: #8f2d2d;
+}
+:root[data-theme='dark'] .status-active {
+  background: #383022;
+  color: var(--accent);
+}
+:root[data-theme='dark'] .status-failed {
+  background: #3d2222;
+  color: #f0a8a8;
 }
 .delta-pill {
   font-size: 11px;

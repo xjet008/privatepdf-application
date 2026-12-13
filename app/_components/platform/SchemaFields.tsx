@@ -19,8 +19,25 @@ export function SchemaFields({
         .map((o) => {
           const id = `${prefix}-${o.key}`,
             hint = `${id}-hint`;
+          if (o.type === 'checkbox') {
+            return (
+              <div className="field field-checkbox-wrap" key={o.key}>
+                <label className="field-checkbox" htmlFor={id}>
+                  <input
+                    id={id}
+                    type="checkbox"
+                    checked={!!(value[o.key] ?? o.default)}
+                    aria-describedby={o.hint ? hint : undefined}
+                    onChange={(e) => onChange({ ...value, [o.key]: e.target.checked })}
+                  />
+                  <span>{o.label}</span>
+                </label>
+                {o.hint && <small id={hint}>{o.hint}</small>}
+              </div>
+            );
+          }
           return (
-            <div className="field" key={o.key}>
+            <div className={o.type === 'textarea' ? 'field field-full' : 'field'} key={o.key}>
               <label htmlFor={id}>{o.label}</label>
               {o.type === 'select' ? (
                 <select
@@ -35,17 +52,11 @@ export function SchemaFields({
                     </option>
                   ))}
                 </select>
-              ) : o.type === 'checkbox' ? (
-                <input
-                  id={id}
-                  type="checkbox"
-                  checked={!!(value[o.key] ?? o.default)}
-                  onChange={(e) => onChange({ ...value, [o.key]: e.target.checked })}
-                />
               ) : o.type === 'textarea' ? (
                 <textarea
                   id={id}
                   value={String(value[o.key] ?? o.default)}
+                  aria-describedby={o.hint ? hint : undefined}
                   onChange={(e) => onChange({ ...value, [o.key]: e.target.value })}
                 />
               ) : (
@@ -70,8 +81,12 @@ export function SchemaFields({
           );
         })}
       {schema.some((o) => o.advanced) && (
-        <button type="button" className="text-button" onClick={() => setAdvanced(!advanced)}>
-          {advanced ? 'Basic' : 'Advanced'} options
+        <button
+          type="button"
+          className="text-button field-full"
+          onClick={() => setAdvanced(!advanced)}
+        >
+          {advanced ? 'Hide advanced options' : 'Advanced options'}
         </button>
       )}
     </div>
