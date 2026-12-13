@@ -35,11 +35,25 @@ export function FileTray({
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(''),
     [storage, setStorage] = useState(0),
+    [offlineEnabled, setOfflineEnabled] = useState(false),
     [profile, setProfile] = useState<BusinessProfile>(defaultBusinessProfile);
   const importAbort = useRef<AbortController | null>(null);
 
+  const checkOfflineStatus = async () => {
+    try {
+      if (!('serviceWorker' in navigator)) return;
+      const regs = await navigator.serviceWorker.getRegistrations();
+      setOfflineEnabled(
+        regs.some((r) => (r.active || r.waiting || r.installing)?.scriptURL.endsWith('/sw.js')),
+      );
+    } catch {
+      setOfflineEnabled(false);
+    }
+  };
+
   useEffect(() => {
     setProfile(loadBusinessProfile());
+    void checkOfflineStatus();
   }, []);
 
   useEffect(() => {
@@ -49,6 +63,27 @@ export function FileTray({
     setNotice('');
     setError('');
   }, [activeToolId]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 4500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
+    if (!error) return;
+    const timer = window.setTimeout(() => setError(''), 7000);
+    return () => window.clearTimeout(timer);
+  }, [error]);
+
+  useEffect(() => {
+    if (!drawer) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawer('');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [drawer]);
 
   useEffect(() => {
     const onOpenPreset = (event: Event) => {
@@ -103,7 +138,10 @@ export function FileTray({
   }, [session.add]);
 
   useEffect(() => {
-    if (drawer === 'privacy') navigator.storage?.estimate().then((e) => setStorage(e.usage || 0));
+    if (drawer === 'privacy') {
+      navigator.storage?.estimate().then((e) => setStorage(e.usage || 0));
+      void checkOfflineStatus();
+    }
   }, [drawer]);
 
   useEffect(() => {
@@ -188,6 +226,10 @@ export function FileTray({
         const file = await importResource(resource, controller.signal);
         if (controller.signal.aborted) throw new DOMException('Import cancelled.', 'AbortError');
         await session.add([file], 'url');
+        setResource(null);
+        setUrl('');
+        setDrawer('');
+        setNotice(`Imported "${file.name}" into Document Desk.`);
       }
     } catch (e) {
       setError(
@@ -218,11 +260,36 @@ export function FileTray({
         type: 'CACHE_URLS',
         urls: ['/', '/app', ...assets],
       });
+      setOfflineEnabled(true);
+      setDrawer('');
       setNotice(
         'Offline caching enabled. Visited engines cache as they load; files are never cached.',
       );
     } catch {
       setError('Offline caching needs a secure origin and service worker support.');
+    }
+  }
+
+  async function disableOffline() {
+    try {
+      if ('caches' in window) {
+        for (const key of await caches.keys()) {
+          if (key.startsWith('privatepdf-')) await caches.delete(key);
+        }
+      }
+      if ('serviceWorker' in navigator) {
+        for (const reg of await navigator.serviceWorker.getRegistrations()) {
+          if ((reg.active || reg.waiting || reg.installing)?.scriptURL.endsWith('/sw.js')) {
+            await reg.unregister();
+          }
+        }
+      }
+      setOfflineEnabled(false);
+      navigator.storage?.estimate().then((e) => setStorage(e.usage || 0));
+      setDrawer('');
+      setNotice('Offline caching disabled and cached app files removed.');
+    } catch {
+      setError('Unable to disable offline caching in this browser.');
     }
   }
 
@@ -481,6 +548,7 @@ export function FileTray({
               className="primary"
               onClick={() => {
                 saveBusinessProfile(profile);
+                setDrawer('');
                 setNotice('Business profile saved locally in this browser.');
               }}
             >
@@ -491,10 +559,11 @@ export function FileTray({
               onClick={() => {
                 clearBusinessProfile();
                 setProfile({ ...defaultBusinessProfile });
-                setNotice('Business profile cleared.');
+                setDrawer('');
+                setNotice('Business profile disabled and cleared.');
               }}
             >
-              Reset profile
+              Disable &amp; reset profile
             </button>
           </div>
         </div>
@@ -580,19 +649,32 @@ export function FileTray({
               : 'Download fallback'}
             .
           </p>
+          <p className="drawer-status-row">
+            Offline caching:{' '}
+            <strong className={`status-pill ${offlineEnabled ? 'status-done' : 'status-active'}`}>
+              {offlineEnabled ? 'Enabled' : 'Disabled'}
+            </strong>
+          </p>
           <div className="tray-actions">
             <button
               className="secondary"
               onClick={() => {
                 session.clear();
+                setDrawer('');
                 setNotice('Workspace files cleared from session memory.');
               }}
             >
               Clear workspace
             </button>
-            <button className="secondary" onClick={enableOffline}>
-              Enable offline caching
-            </button>
+            {offlineEnabled ? (
+              <button className="secondary" onClick={disableOffline}>
+                Disable offline caching
+              </button>
+            ) : (
+              <button className="primary" onClick={enableOffline}>
+                Enable offline caching
+              </button>
+            )}
             <button
               className="secondary"
               onClick={async () => {
@@ -603,8 +685,11 @@ export function FileTray({
                     if (key.startsWith('privatepdf-')) await caches.delete(key);
                 if ('serviceWorker' in navigator)
                   for (const reg of await navigator.serviceWorker.getRegistrations())
-                    if (reg.active?.scriptURL.endsWith('/sw.js')) await reg.unregister();
+                    if ((reg.active || reg.waiting || reg.installing)?.scriptURL.endsWith('/sw.js'))
+                      await reg.unregister();
+                setOfflineEnabled(false);
                 setProfile({ ...defaultBusinessProfile });
+                setDrawer('');
                 setNotice('Saved settings and app caches removed. Reload to reset the interface.');
               }}
             >

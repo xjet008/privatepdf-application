@@ -505,17 +505,9 @@ function WorkspaceInner() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="local-card">
-            <ShieldCheck size={21} />
-            <strong>Yours. Always.</strong>
-            <p>File processing happens in your browser. Your documents stay with you.</p>
-            <span>
-              <span className="live-dot" /> LOCAL PROCESSING
-            </span>
-          </div>
           <button className="nav-item" onClick={() => help.current?.showModal()}>
             <CircleHelp size={18} />
-            Help & privacy
+            Help &amp; privacy
           </button>
           <div className="made-by">
             Made with care by JET <span>v3.2</span>
@@ -1507,14 +1499,28 @@ function WorkspaceInner() {
               )}
             </>
           )}
-          <footer>
-            <span>
-              <BookOpen size={15} />
-              PrivatePDF <span className="footer-dot">·</span> Documents, thoughtfully handled.
-            </span>
-            <button onClick={() => help.current?.showModal()}>
-              Privacy & help <ArrowRight size={13} />
-            </button>
+          <footer className="site-footer">
+            <div className="footer-trust-card">
+              <div className="footer-trust-main">
+                <ShieldCheck size={20} />
+                <div>
+                  <strong>Yours. Always.</strong>
+                  <p>File processing happens in your browser. Your documents stay with you.</p>
+                </div>
+              </div>
+              <span className="footer-trust-badge">
+                <span className="live-dot" /> LOCAL PROCESSING
+              </span>
+            </div>
+            <div className="footer-bar">
+              <span>
+                <BookOpen size={15} />
+                PrivatePDF <span className="footer-dot">·</span> Documents, thoughtfully handled.
+              </span>
+              <button className="text-button" onClick={() => help.current?.showModal()}>
+                Privacy &amp; help <ArrowRight size={13} />
+              </button>
+            </div>
           </footer>
         </main>
         <CommandPalette
