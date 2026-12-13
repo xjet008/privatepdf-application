@@ -2280,3 +2280,37 @@ fieldset {
     display: none;
   }
 }
+h1[tabindex='-1']:focus {
+  outline: none;
+}
+.file-tray-compact {
+  padding: 10px 14px;
+  margin: 10px 0 16px;
+  border-radius: 6px;
+}
+.tray-compact-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tray-compact-summary span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.tray-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 12.5px;
+}
+.tray-banner-error {
+  border-color: #7d3636;
+  color: #e68a7a;
+}

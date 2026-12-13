@@ -16,14 +16,19 @@ const PDF_BUDGET_BYTES = 100 * 1048576;
 
 export function FileTray({
   onOpenTool,
+  compact = false,
+  activeToolId,
 }: {
   onOpenTool?: (toolId: string) => void;
+  compact?: boolean;
+  activeToolId?: string;
 }) {
   const session = useSession(),
     input = useRef<HTMLInputElement>(null),
     folder = useRef<HTMLInputElement>(null),
     [error, setError] = useState(''),
     [drawer, setDrawer] = useState(''),
+    [expanded, setExpanded] = useState(false),
     [activePreset, setActivePreset] = useState<string | undefined>(undefined),
     [url, setUrl] = useState(''),
     [resource, setResource] = useState<ImportResource | null>(null),
@@ -38,14 +43,26 @@ export function FileTray({
   }, []);
 
   useEffect(() => {
+    // Collapse the desk and clear stale banners when switching to or between tools.
+    setExpanded(false);
+    setDrawer('');
+    setNotice('');
+    setError('');
+  }, [activeToolId]);
+
+  useEffect(() => {
     const onOpenPreset = (event: Event) => {
       const presetId = String((event as CustomEvent).detail || '');
       if (presetId) {
         setActivePreset(presetId);
         setDrawer('workflow');
+        setExpanded(true);
       }
     };
-    const onOpenProfile = () => setDrawer('profile');
+    const onOpenProfile = () => {
+      setDrawer('profile');
+      setExpanded(true);
+    };
     window.addEventListener('privatepdf-open-preset', onOpenPreset);
     window.addEventListener('privatepdf-open-profile', onOpenProfile);
     return () => {
@@ -209,9 +226,11 @@ export function FileTray({
     }
   }
 
+  const isCollapsed = compact && !expanded && !drawer;
+
   return (
     <section
-      className="file-tray"
+      className={isCollapsed ? 'file-tray file-tray-compact' : 'file-tray'}
       aria-label="Workspace file tray"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
@@ -219,58 +238,89 @@ export function FileTray({
         void add(Array.from(e.dataTransfer.files));
       }}
     >
-      <div className="tray-header">
-        <div>
-          <strong>Document Desk · Open once, keep working</strong>
-          <small className="tabular-nums">
-            {session.entries.length} file{session.entries.length === 1 ? '' : 's'} ·{' '}
-            {byteSize(totalBytes)} in local memory
-            {session.importingCount > 0 && ` · Inspecting ${session.importingCount} incoming…`}
-          </small>
+      {isCollapsed ? (
+        <div className="tray-header">
+          <div className="tray-compact-summary tabular-nums">
+            <strong>Document Desk</strong>
+            <span>
+              {selectedEntries.length}/{session.entries.length} selected · {byteSize(totalBytes)}
+              {session.importingCount > 0 && ` · Inspecting ${session.importingCount}…`}
+            </span>
+          </div>
+          <div className="tray-actions">
+            <button className="secondary" onClick={() => input.current?.click()}>
+              Add files
+            </button>
+            <button className="text-button" onClick={() => setExpanded(true)}>
+              Expand desk
+            </button>
+          </div>
         </div>
-        <div className="tray-actions">
-          <button className="text-button" disabled={!session.canUndo} onClick={session.undo}>
-            Undo
-          </button>
-          <button className="text-button" disabled={!session.canRedo} onClick={session.redo}>
-            Redo
-          </button>
-          <button className="secondary" onClick={() => input.current?.click()}>
-            Open files
-          </button>
-          <button className="text-button" onClick={() => folder.current?.click()}>
-            Open folder
-          </button>
-          <button
-            className="text-button"
-            aria-expanded={drawer === 'workflow'}
-            onClick={() => setDrawer(drawer === 'workflow' ? '' : 'workflow')}
-          >
-            Workflows
-          </button>
-          <button
-            className="text-button"
-            aria-expanded={drawer === 'profile'}
-            onClick={() => setDrawer(drawer === 'profile' ? '' : 'profile')}
-          >
-            Business profile
-          </button>
-          <button
-            className="text-button"
-            aria-expanded={drawer === 'url'}
-            onClick={() => setDrawer(drawer === 'url' ? '' : 'url')}
-          >
-            Import URL
-          </button>
-          <button
-            className="text-button"
-            aria-expanded={drawer === 'privacy'}
-            onClick={() => setDrawer(drawer === 'privacy' ? '' : 'privacy')}
-          >
-            Privacy center
-          </button>
-        </div>
-      </div>
+      ) : (
+        <>
+          <div className="tray-header">
+            <div>
+              <strong>Document Desk · Open once, keep working</strong>
+              <small className="tabular-nums">
+                {session.entries.length} file{session.entries.length === 1 ? '' : 's'} ·{' '}
+                {byteSize(totalBytes)} in local memory
+                {session.importingCount > 0 && ` · Inspecting ${session.importingCount} incoming…`}
+              </small>
+            </div>
+            <div className="tray-actions">
+              <button className="text-button" disabled={!session.canUndo} onClick={session.undo}>
+                Undo
+              </button>
+              <button className="text-button" disabled={!session.canRedo} onClick={session.redo}>
+                Redo
+              </button>
+              <button className="secondary" onClick={() => input.current?.click()}>
+                Open files
+              </button>
+              <button className="text-button" onClick={() => folder.current?.click()}>
+                Open folder
+              </button>
+              <button
+                className="text-button"
+                aria-expanded={drawer === 'workflow'}
+                onClick={() => setDrawer(drawer === 'workflow' ? '' : 'workflow')}
+              >
+                Workflows
+              </button>
+              <button
+                className="text-button"
+                aria-expanded={drawer === 'profile'}
+                onClick={() => setDrawer(drawer === 'profile' ? '' : 'profile')}
+              >
+                Business profile
+              </button>
+              <button
+                className="text-button"
+                aria-expanded={drawer === 'url'}
+                onClick={() => setDrawer(drawer === 'url' ? '' : 'url')}
+              >
+                Import URL
+              </button>
+              <button
+                className="text-button"
+                aria-expanded={drawer === 'privacy'}
+                onClick={() => setDrawer(drawer === 'privacy' ? '' : 'privacy')}
+              >
+                Privacy center
+              </button>
+              {compact && (
+                <button
+                  className="text-button"
+                  onClick={() => {
+                    setDrawer('');
+                    setExpanded(false);
+                  }}
+                >
+                  Collapse
+                </button>
+              )}
+            </div>
+          </div>
 
       {session.entries.length > 0 && (
         <div className="tray-meta-bar">
@@ -560,11 +610,34 @@ export function FileTray({
         </div>
       )}
 
-      {notice && <p role="status">{notice}</p>}
+        </>
+      )}
+
+      {notice && (
+        <div className="tray-banner" role="status">
+          <span>{notice}</span>
+          <button
+            type="button"
+            className="text-button"
+            aria-label="Dismiss notice"
+            onClick={() => setNotice('')}
+          >
+            ×
+          </button>
+        </div>
+      )}
       {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <div className="tray-banner tray-banner-error" role="alert">
+          <span>{error}</span>
+          <button
+            type="button"
+            className="text-button"
+            aria-label="Dismiss error"
+            onClick={() => setError('')}
+          >
+            ×
+          </button>
+        </div>
       )}
       <input
         ref={input}

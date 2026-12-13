@@ -554,7 +554,11 @@ function WorkspaceInner() {
           </div>
         </header>
         <main id="main-content">
-          <FileTray onOpenTool={(id) => openTool(id as ToolId)} />
+          <FileTray
+            compact={Boolean(active)}
+            activeToolId={active || undefined}
+            onOpenTool={(id) => openTool(id as ToolId)}
+          />
           {!active ? (
             <>
               <section className="executive-desk">
