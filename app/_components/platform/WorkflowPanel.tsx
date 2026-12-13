@@ -13,20 +13,41 @@ import {
   type EngineOutput,
   type EngineInput,
 } from '@/lib/platform/types';
+
 const candidates = productionTools.filter((t) => t.pipelineSupported);
-export function WorkflowPanel() {
+
+export function WorkflowPanel({ initialPresetId }: { initialPresetId?: string }) {
   const session = useSession(),
-    [steps, setSteps] = useState<WorkflowStep[]>([]),
+    [steps, setSteps] = useState<WorkflowStep[]>(() =>
+      initialPresetId ? presetSteps(initialPresetId) : [],
+    ),
     [saved, setSaved] = useState<SavedWorkflow[]>([]),
-    [name, setName] = useState('My workflow'),
+    [name, setName] = useState(() =>
+      initialPresetId
+        ? workflowPresets.find((p) => p.id === initialPresetId)?.name || 'My workflow'
+        : 'My workflow',
+    ),
     [next, setNext] = useState(candidates[0].id),
     [outputs, setOutputs] = useState<EngineOutput[]>([]),
     [busy, setBusy] = useState(false),
     [status, setStatus] = useState(''),
     [error, setError] = useState('');
-  const [preset, setPreset] = useState(workflowPresets[0].id);
+  const [preset, setPreset] = useState(initialPresetId || workflowPresets[0].id);
   const abort = useRef<AbortController | null>(null),
-    drag = useRef<number | null>(null);
+    drag = useRef<number | null>(null),
+    importInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (initialPresetId) {
+      try {
+        setPreset(initialPresetId);
+        setSteps(presetSteps(initialPresetId));
+        setName(workflowPresets.find((p) => p.id === initialPresetId)?.name || 'My workflow');
+        setError('');
+      } catch {}
+    }
+  }, [initialPresetId]);
+
   useEffect(() => {
     try {
       const data = JSON.parse(localStorage.getItem('privatepdf-workflows') || '[]');
@@ -44,6 +65,7 @@ export function WorkflowPanel() {
     } catch {}
     return () => abort.current?.abort();
   }, []);
+
   const persist = (value: SavedWorkflow[]) => {
     try {
       localStorage.setItem('privatepdf-workflows', JSON.stringify(value));
@@ -52,6 +74,7 @@ export function WorkflowPanel() {
       setError('Browser storage is unavailable. Your workflow remains open for this session.');
     }
   };
+
   useEffect(() => {
     const clear = () => {
       abort.current?.abort();
@@ -61,6 +84,7 @@ export function WorkflowPanel() {
     window.addEventListener('privatepdf-clear', clear);
     return () => window.removeEventListener('privatepdf-clear', clear);
   }, []);
+
   function move(index: number, to: number) {
     setSteps((p) => {
       if (to < 0 || to >= p.length) return p;
@@ -70,6 +94,52 @@ export function WorkflowPanel() {
       return n;
     });
   }
+
+  function exportRecipe() {
+    if (!steps.length) return;
+    const payload = {
+      schema: 'privatepdf-workflow-v1',
+      name: name.trim() || 'Business workflow',
+      steps: steps.map((s) => ({ toolId: s.toolId, settings: s.settings })),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(name.trim() || 'workflow').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.privatepdf.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatus('Workflow recipe exported as JSON (settings only, no document data).');
+  }
+
+  async function importRecipe(file: File | undefined) {
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text()) as {
+        name?: string;
+        steps?: { toolId: string; settings?: Record<string, string | number | boolean> }[];
+      };
+      if (!Array.isArray(parsed.steps) || !parsed.steps.length)
+        throw new Error('Recipe file does not contain any workflow steps.');
+      const imported: WorkflowStep[] = parsed.steps.slice(0, 20).map((s) => {
+        const tool = toolById(s.toolId);
+        if (!tool?.pipelineSupported)
+          throw new Error(`Unsupported or unavailable tool in recipe: ${s.toolId}`);
+        return {
+          id: crypto.randomUUID(),
+          toolId: tool.id,
+          settings: { ...settingsFor(tool), ...(s.settings || {}) },
+        };
+      });
+      setName(typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : 'Imported workflow');
+      setSteps(imported);
+      setError('');
+      setStatus(`Imported "${parsed.name || file.name}" with ${imported.length} step(s).`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to import workflow JSON.');
+    }
+  }
+
   async function run() {
     setBusy(true);
     setError('');
@@ -80,13 +150,13 @@ export function WorkflowPanel() {
       const selected = session.entries.filter((e) => e.selected);
       if (selected.reduce((n, e) => n + e.file.size, 0) > 200 * 1048576)
         throw new Error('Select at most 200 MB per workflow.');
-      let current: EngineInput[] = [];
-      for (const e of selected)
-        current.push({
+      let current: EngineInput[] = await Promise.all(
+        selected.map(async (e) => ({
           name: e.file.name,
           bytes: new Uint8Array(await e.file.arrayBuffer()),
           mime: e.file.type,
-        });
+        })),
+      );
       for (let i = 0; i < steps.length; i++) {
         if (controller.signal.aborted) throw new DOMException('Workflow cancelled.', 'AbortError');
         const step = steps[i];
@@ -106,12 +176,13 @@ export function WorkflowPanel() {
       abort.current = null;
     }
   }
+
   return (
     <section className="workspace-drawer" aria-label="Workflow builder">
-      <h2>Reusable workflow</h2>
+      <h2>Reusable business workflow</h2>
       <p>
-        Selected files flow through each step in memory. Save settings explicitly; files and
-        signatures are never saved.
+        Selected files flow through each step in memory. Export settings-only JSON recipes to share
+        standard operating procedures across your team—document bytes are never saved.
       </p>
       <fieldset disabled={busy}>
         <div className="workflow-toolbar">
@@ -120,7 +191,7 @@ export function WorkflowPanel() {
             <select value={preset} onChange={(e) => setPreset(e.target.value)}>
               {workflowPresets.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name}
+                  [{p.category}] {p.name}
                 </option>
               ))}
             </select>
@@ -147,7 +218,7 @@ export function WorkflowPanel() {
             <select value={next} onChange={(e) => setNext(e.target.value)}>
               {candidates.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.name}
+                  {t.name} ({t.category})
                 </option>
               ))}
             </select>
@@ -187,29 +258,31 @@ export function WorkflowPanel() {
                   <strong>
                     {i + 1}. {t.name}
                   </strong>
-                  <button
-                    className="text-button"
-                    aria-label={`Move step ${i + 1} up`}
-                    disabled={i === 0}
-                    onClick={() => move(i, i - 1)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    className="text-button"
-                    aria-label={`Move step ${i + 1} down`}
-                    disabled={i === steps.length - 1}
-                    onClick={() => move(i, i + 1)}
-                  >
-                    ↓
-                  </button>
-                  <button
-                    className="text-button"
-                    aria-label={`Remove step ${i + 1}`}
-                    onClick={() => setSteps((p) => p.filter((x) => x.id !== s.id))}
-                  >
-                    Remove
-                  </button>
+                  <div className="tray-actions">
+                    <button
+                      className="text-button"
+                      aria-label={`Move step ${i + 1} up`}
+                      disabled={i === 0}
+                      onClick={() => move(i, i - 1)}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      className="text-button"
+                      aria-label={`Move step ${i + 1} down`}
+                      disabled={i === steps.length - 1}
+                      onClick={() => move(i, i + 1)}
+                    >
+                      ↓
+                    </button>
+                    <button
+                      className="text-button"
+                      aria-label={`Remove step ${i + 1}`}
+                      onClick={() => setSteps((p) => p.filter((x) => x.id !== s.id))}
+                    >
+                      Remove
+                    </button>
+                  </div>
                 </div>
                 <SchemaFields
                   schema={t.optionsSchema}
@@ -242,8 +315,24 @@ export function WorkflowPanel() {
               )
             }
           >
-            Save workflow locally
+            Save locally
           </button>
+          <button className="text-button" disabled={!steps.length} onClick={exportRecipe}>
+            Export JSON
+          </button>
+          <button className="text-button" onClick={() => importInput.current?.click()}>
+            Import JSON
+          </button>
+          <input
+            ref={importInput}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            onChange={(e) => {
+              void importRecipe(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
         </div>
       </fieldset>
       {busy && (

@@ -4,6 +4,7 @@ import { useSession } from './Session';
 import type { EngineOutput } from '@/lib/platform/types';
 import { byteSize } from '@/lib/engines/detection';
 import { runJob } from '@/lib/platform/jobs';
+
 export function Results({ outputs }: { outputs: EngineOutput[] }) {
   const session = useSession();
   const [urls, setUrls] = useState<string[]>([]);
@@ -11,6 +12,7 @@ export function Results({ outputs }: { outputs: EngineOutput[] }) {
   const [zipBusy, setZipBusy] = useState(false),
     [zipError, setZipError] = useState('');
   const controller = useRef<AbortController | null>(null);
+
   useEffect(() => {
     const clear = () => controller.current?.abort();
     window.addEventListener('privatepdf-clear', clear);
@@ -19,6 +21,7 @@ export function Results({ outputs }: { outputs: EngineOutput[] }) {
       clear();
     };
   }, []);
+
   async function downloadAll() {
     setZipBusy(true);
     setZipError('');
@@ -31,9 +34,7 @@ export function Results({ outputs }: { outputs: EngineOutput[] }) {
         {},
         { signal: abort.signal, progress: () => {} },
       );
-      const url = URL.createObjectURL(
-        new Blob([Uint8Array.from(zip.bytes).buffer], { type: zip.mime }),
-      );
+      const url = URL.createObjectURL(new Blob([zip.bytes as BlobPart], { type: zip.mime }));
       const link = document.createElement('a');
       link.href = url;
       link.download = zip.name;
@@ -46,6 +47,7 @@ export function Results({ outputs }: { outputs: EngineOutput[] }) {
       controller.current = null;
     }
   }
+
   useEffect(() => {
     const retained = new Set(outputs);
     for (const [output, url] of urlCache.current)
@@ -56,13 +58,14 @@ export function Results({ outputs }: { outputs: EngineOutput[] }) {
     const next = outputs.map((o) => {
       let url = urlCache.current.get(o);
       if (!url) {
-        url = URL.createObjectURL(new Blob([Uint8Array.from(o.bytes).buffer], { type: o.mime }));
+        url = URL.createObjectURL(new Blob([o.bytes as BlobPart], { type: o.mime }));
         urlCache.current.set(o, url);
       }
       return url;
     });
     setUrls(next);
   }, [outputs]);
+
   useEffect(
     () => () => {
       for (const url of urlCache.current.values()) URL.revokeObjectURL(url);
@@ -70,27 +73,38 @@ export function Results({ outputs }: { outputs: EngineOutput[] }) {
     },
     [],
   );
+
   if (!outputs.length) return null;
+
+  const totalBytes = outputs.reduce((sum, o) => sum + o.bytes.length, 0);
+
   return (
     <section className="results">
       <div className="step-title">
-        <h2>Review & export</h2>
-        {outputs.length > 1 && (
-          <button className="secondary" disabled={zipBusy} onClick={downloadAll}>
-            {zipBusy ? 'Creating ZIP…' : 'Download all ZIP'}
+        <div>
+          <h2>Review &amp; export</h2>
+          <small className="tabular-nums">
+            {outputs.length} file{outputs.length === 1 ? '' : 's'} · {byteSize(totalBytes)} total
+          </small>
+        </div>
+        <div className="tray-actions">
+          {outputs.length > 1 && (
+            <button className="secondary" disabled={zipBusy} onClick={downloadAll}>
+              {zipBusy ? 'Creating ZIP…' : 'Download all ZIP'}
+            </button>
+          )}
+          <button
+            className="primary"
+            onClick={() =>
+              session.useOutputs(
+                outputs,
+                session.entries.filter((e) => e.selected).map((e) => e.id),
+              )
+            }
+          >
+            Continue with results
           </button>
-        )}
-        <button
-          className="secondary"
-          onClick={() =>
-            session.useOutputs(
-              outputs,
-              session.entries.filter((e) => e.selected).map((e) => e.id),
-            )
-          }
-        >
-          Continue with results
-        </button>
+        </div>
       </div>
       {zipError && (
         <p className="error" role="alert">
@@ -102,7 +116,9 @@ export function Results({ outputs }: { outputs: EngineOutput[] }) {
           <div className="result-row">
             <div>
               <strong>{o.name}</strong>
-              <small>{byteSize(o.bytes.length)}</small>
+              <small className="tabular-nums">
+                {o.mime} · {byteSize(o.bytes.length)}
+              </small>
             </div>
             <a className="secondary" href={urls[i]} download={o.name}>
               Download

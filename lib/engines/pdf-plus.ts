@@ -25,6 +25,13 @@ export async function processPdfPlus(
   ctx: EngineContext,
 ): Promise<EngineOutput[]> {
   checkCancelled(ctx);
+  if (operation === 'quote-po') {
+    return [await (await import('./pdf-business')).generateBusinessDoc(o, ctx)];
+  }
+  if (operation === 'form-export') {
+    if (!inputs.length) throw new Error('Select at least one PDF form in the tray first.');
+    return (await import('./pdf-business')).extractFormData(inputs, o, ctx);
+  }
   if (operation === 'blank') {
     const { sheetSize } = await import('./pdf-layout'),
       doc = await PDFDocument.create();
@@ -68,6 +75,10 @@ export async function processPdfPlus(
     }
     if (['word-count', 'pdf-json', 'pdf-markdown', 'pdf-html'].includes(operation)) {
       results.push(await (await import('./pdf-reports')).extractReport(operation, file, o, ctx));
+      continue;
+    }
+    if (operation === 'cover-sheet') {
+      results.push(await (await import('./pdf-business')).addCoverSheet(file, o, ctx));
       continue;
     }
     if (['raster-compress', 'grayscale'].includes(operation)) {
