@@ -268,18 +268,22 @@ export function FileTray({
               </small>
             </div>
             <div className="tray-actions">
-              <button className="text-button" disabled={!session.canUndo} onClick={session.undo}>
-                Undo
-              </button>
-              <button className="text-button" disabled={!session.canRedo} onClick={session.redo}>
-                Redo
-              </button>
-              <button className="secondary" onClick={() => input.current?.click()}>
+              <div className="tray-history-group" role="group" aria-label="Session history">
+                <button className="text-button" disabled={!session.canUndo} onClick={session.undo}>
+                  Undo
+                </button>
+                <button className="text-button" disabled={!session.canRedo} onClick={session.redo}>
+                  Redo
+                </button>
+              </div>
+              <span className="toolbar-divider" aria-hidden="true" />
+              <button className="primary" onClick={() => input.current?.click()}>
                 Open files
               </button>
-              <button className="text-button" onClick={() => folder.current?.click()}>
+              <button className="secondary" onClick={() => folder.current?.click()}>
                 Open folder
               </button>
+              <span className="toolbar-divider" aria-hidden="true" />
               <button
                 className="text-button"
                 aria-expanded={drawer === 'workflow'}

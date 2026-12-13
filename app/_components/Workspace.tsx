@@ -518,7 +518,7 @@ function WorkspaceInner() {
             Help & privacy
           </button>
           <div className="made-by">
-            Made with care by JET <span>v3.1</span>
+            Made with care by JET <span>v3.2</span>
           </div>
         </div>
       </aside>
@@ -628,32 +628,34 @@ function WorkspaceInner() {
                           : category}
                     </h2>
                   </div>
-                  <label className="search">
-                    <Search size={17} />
-                    <input
-                      ref={search}
-                      aria-label="Search tools"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      placeholder="Find a tool…"
-                    />
-                    <kbd>Ctrl K</kbd>
-                  </label>
-                  <div className="view-toggle" role="group" aria-label="Tool layout view">
-                    <button
-                      type="button"
-                      className={viewMode === 'grid' ? 'active' : ''}
-                      onClick={() => setViewMode('grid')}
-                    >
-                      Cards
-                    </button>
-                    <button
-                      type="button"
-                      className={viewMode === 'ledger' ? 'active' : ''}
-                      onClick={() => setViewMode('ledger')}
-                    >
-                      Ledger
-                    </button>
+                  <div className="library-controls">
+                    <label className="search">
+                      <Search size={16} />
+                      <input
+                        ref={search}
+                        aria-label="Search tools"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder="Find a tool…"
+                      />
+                      <kbd>Ctrl K</kbd>
+                    </label>
+                    <div className="view-toggle" role="group" aria-label="Tool layout view">
+                      <button
+                        type="button"
+                        className={viewMode === 'grid' ? 'active' : ''}
+                        onClick={() => setViewMode('grid')}
+                      >
+                        Cards
+                      </button>
+                      <button
+                        type="button"
+                        className={viewMode === 'ledger' ? 'active' : ''}
+                        onClick={() => setViewMode('ledger')}
+                      >
+                        Ledger
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div className="filters" role="group" aria-label="Filter tools">
