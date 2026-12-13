@@ -465,9 +465,25 @@ export function FileTray({
               placeholder="https://example.com/report.pdf"
             />
           </label>
-          <button className="secondary" disabled={busy || !url} onClick={() => network('analyze')}>
-            Analyze URL
-          </button>
+          <div className="tray-actions">
+            <button
+              className="secondary"
+              disabled={busy || !url}
+              onClick={() => network('analyze')}
+            >
+              {busy ? 'Analyzing…' : 'Analyze URL'}
+            </button>
+            {/^https?:\/\//i.test(url.trim()) && (
+              <a
+                className="text-button"
+                href={url.trim()}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open link in new tab to save &amp; drop here
+              </a>
+            )}
+          </div>
           {resource && (
             <div>
               <p>

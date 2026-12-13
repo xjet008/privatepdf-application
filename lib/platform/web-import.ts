@@ -26,23 +26,52 @@ export function validatePublicURL(value: string) {
     throw new Error('Use an HTTP(S) URL without embedded login credentials.');
   return url;
 }
+function filenameFromResponse(response: Response): string {
+  const disp = response.headers.get('content-disposition') || '';
+  const utf8Match = disp.match(/filename\*=UTF-8''([^;]+)/i);
+  const plainMatch = disp.match(/filename="?([^";]+)"?/i);
+  const raw = utf8Match?.[1] || plainMatch?.[1] || new URL(response.url).pathname.split('/').pop() || 'imported-file';
+  try {
+    return decodeURIComponent(raw).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+  } catch {
+    return raw.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+  }
+}
+
 export async function analyzeURL(value: string, signal?: AbortSignal): Promise<ImportResource> {
   const url = validatePublicURL(value);
-  const response = await fetch(url, {
-    method: 'HEAD',
-    mode: 'cors',
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-    signal,
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'HEAD',
+      mode: 'cors',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      signal,
+    });
+    if ([403, 405, 501].includes(response.status)) {
+      throw new Error('HEAD_NOT_ALLOWED');
+    }
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    // Some CORS-enabled hosts reject HEAD requests; fall back to GET and cancel the body immediately.
+    response = await fetch(url, {
+      method: 'GET',
+      mode: 'cors',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      signal,
+    });
+    void response.body?.cancel().catch(() => {});
+  }
   if (!response.ok)
     throw new Error(
-      `Source returned ${response.status}. Use an accessible direct URL or an official local export.`,
+      `Source returned ${response.status}. Use an accessible direct URL or download the file locally.`,
     );
   const mime = response.headers.get('content-type')?.split(';')[0] || 'application/octet-stream';
   if (mime === 'text/html')
     throw new Error(
-      'This is a web page. Supply a direct file URL or use the website’s official export. Page scraping is not enabled.',
+      'This link points to a web page, not a direct file. Supply a direct file URL or download the file first.',
     );
   const size = response.headers.get('content-length');
   if (size && Number(size) > 100 * 1048576)
@@ -52,9 +81,7 @@ export async function analyzeURL(value: string, signal?: AbortSignal): Promise<I
     domain: new URL(response.url).host,
     mime,
     size: size ? Number(size) : null,
-    filename: decodeURIComponent(
-      new URL(response.url).pathname.split('/').pop() || 'imported-file',
-    ).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_'),
+    filename: filenameFromResponse(response),
   };
 }
 export async function importResource(
