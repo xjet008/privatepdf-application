@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type ChangeEvent, type CSSProperties } from 'react';
 import { useSession } from './Session';
 import { SchemaFields } from './SchemaFields';
 import { FilePreview } from './FilePreview';
@@ -39,6 +39,91 @@ function initialSettingsWithProfile(tool: ToolDefinition): Settings {
   return base;
 }
 
+const EMBLEM_OPTIONS = [
+  { id: 'none', label: 'None' },
+  { id: 'monogram-seal', label: 'Monogram Seal' },
+  { id: 'crest-shield', label: 'Executive Crest' },
+  { id: 'pillar-mark', label: 'Classical Pillar' },
+  { id: 'corner-diamond', label: 'Diamond Mark' },
+] as const;
+
+function initialsFrom(text: string): string {
+  const words = text
+    .replace(/[^A-Za-z0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return 'PP';
+}
+
+function EmblemGlyph({
+  preset,
+  accent,
+  initials,
+  size = 28,
+}: {
+  preset: string;
+  accent: string;
+  initials: string;
+  size?: number;
+}) {
+  const brass = '#80643c';
+  if (preset === 'monogram-seal') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r="18" fill={accent} fillOpacity="0.12" stroke={accent} strokeWidth="2" />
+        <circle cx="20" cy="20" r="14" fill="none" stroke={brass} strokeWidth="1" />
+        <text x="20" y="24" textAnchor="middle" fontFamily="Georgia, serif" fontWeight="700" fontSize="13" fill={accent}>
+          {initials}
+        </text>
+      </svg>
+    );
+  }
+  if (preset === 'crest-shield') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
+        <rect x="3" y="3" width="34" height="34" fill={accent} />
+        <rect x="6.5" y="6.5" width="27" height="27" fill="none" stroke={brass} strokeWidth="1.2" />
+        <text x="20" y="24.5" textAnchor="middle" fontFamily="Georgia, serif" fontWeight="700" fontSize="13" fill="#faf8f2">
+          {initials}
+        </text>
+      </svg>
+    );
+  }
+  if (preset === 'pillar-mark') {
+    return (
+      <svg width={size * 1.45} height={size} viewBox="0 0 58 40" aria-hidden="true">
+        <rect x="4" y="5" width="24" height="3" fill={brass} />
+        <rect x="4" y="10" width="5.5" height="20" fill={accent} />
+        <rect x="13" y="10" width="5.5" height="20" fill={accent} />
+        <rect x="22" y="10" width="5.5" height="20" fill={accent} />
+        <rect x="4" y="32" width="24" height="3" fill={brass} />
+        <text x="34" y="25" fontFamily="system-ui, sans-serif" fontWeight="700" fontSize="13" fill={accent}>
+          {initials}
+        </text>
+      </svg>
+    );
+  }
+  if (preset === 'corner-diamond') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
+        <polygon points="20,3 37,20 20,37 3,20" fill={accent} fillOpacity="0.12" stroke={accent} strokeWidth="1.8" />
+        <text x="20" y="24.5" textAnchor="middle" fontFamily="Georgia, serif" fontWeight="700" fontSize="12" fill={accent}>
+          {initials}
+        </text>
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
+      <rect x="6" y="6" width="28" height="28" rx="4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeDasharray="3 3" opacity="0.5" />
+      <line x1="12" y1="28" x2="28" y2="12" stroke="currentColor" strokeWidth="1.4" opacity="0.5" />
+    </svg>
+  );
+}
+
 type QueueItem = {
   id: string;
   name: string;
@@ -53,14 +138,17 @@ export function ToolPanel({ tool }: { tool: ToolDefinition }) {
     [outputs, setOutputs] = useState<EngineOutput[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
+    [logoName, setLogoName] = useState(''),
     [progress, setProgress] = useState<Progress>({ stage: '' }),
     [queue, setQueue] = useState<QueueItem[]>([]);
   const abort = useRef<AbortController | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setSettings(initialSettingsWithProfile(tool));
     setOutputs([]);
     setError('');
+    setLogoName('');
     setQueue([]);
     return () => abort.current?.abort();
   }, [tool]);
@@ -70,6 +158,7 @@ export function ToolPanel({ tool }: { tool: ToolDefinition }) {
       abort.current?.abort();
       setOutputs([]);
       setQueue([]);
+      setLogoName('');
       setProgress({ stage: '' });
       setSettings(initialSettingsWithProfile(tool));
     };
@@ -80,6 +169,37 @@ export function ToolPanel({ tool }: { tool: ToolDefinition }) {
   const files = session.entries.filter(
     (e) => e.selected && matchesType(e.file.type, tool.inputTypes),
   );
+
+  const isBrandableTool = tool.id === 'pdf-cover-sheet' || tool.id === 'pdf-quote-po';
+
+  function handleLogoUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!['image/png', 'image/jpeg'].includes(file.type)) {
+      setError('Upload a PNG or JPEG logo image.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setError('Business logo must be 2 MB or smaller.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+      setError('');
+      setLogoName(file.name);
+      setSettings((prev) => ({ ...prev, logoDataUrl: dataUrl }));
+    };
+    reader.onerror = () => setError('Could not read the selected logo image.');
+    reader.readAsDataURL(file);
+  }
+
+  function clearUploadedLogo() {
+    setLogoName('');
+    setSettings((prev) => ({ ...prev, logoDataUrl: '' }));
+  }
 
   async function run(onlyFailed = false) {
     if (busy) return;
@@ -196,6 +316,22 @@ export function ToolPanel({ tool }: { tool: ToolDefinition }) {
     }
   }
 
+  const accentHex = String(settings.accentColor || '#214f40');
+  const logoDataUrl = String(settings.logoDataUrl || '');
+  const logoPreset = String(settings.logoPreset || 'none');
+  const logoPosition = String(settings.logoPosition || 'top-left');
+  const logoSize = Number(settings.logoSize || 56);
+  const logoOpacity = Number(settings.logoOpacity ?? 1);
+  const brandInitials = initialsFrom(
+    String(settings.preparedBy || settings.fromName || settings.title || 'PrivatePDF'),
+  );
+  const logoJustify =
+    logoPosition === 'top-center'
+      ? 'center'
+      : logoPosition === 'top-right'
+        ? 'flex-end'
+        : 'flex-start';
+
   return (
     <div className="editor-layout">
       <section className="editor-panel">
@@ -215,11 +351,342 @@ export function ToolPanel({ tool }: { tool: ToolDefinition }) {
           {tool.operation === 'create-form' && (
             <FormDesigner value={settings} onChange={setSettings} />
           )}
+
+          {isBrandableTool && (
+            <div className="logo-studio">
+              <div className="logo-studio-head">
+                <div>
+                  <span className="eyebrow">BRANDING &amp; EMBLEM</span>
+                  <strong>Business logo or pre-designed emblem</strong>
+                </div>
+                <div className="wm-chip-row">
+                  {(
+                    [
+                      ['top-left', 'Left'],
+                      ['top-center', 'Center'],
+                      ['top-right', 'Right'],
+                    ] as const
+                  ).map(([pos, label]) => (
+                    <button
+                      key={pos}
+                      type="button"
+                      className={`wm-chip${logoPosition === pos ? ' active' : ''}`}
+                      onClick={() => setSettings((p) => ({ ...p, logoPosition: pos }))}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="logo-upload-row">
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  hidden
+                  onChange={handleLogoUpload}
+                />
+                {logoDataUrl ? (
+                  <div className="logo-thumb-box">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={logoDataUrl} alt="Uploaded business logo" />
+                    <div className="logo-thumb-meta">
+                      <strong>{logoName || 'Custom business logo'}</strong>
+                      <small>Stored locally in memory · PNG/JPEG</small>
+                    </div>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => logoInputRef.current?.click()}
+                    >
+                      Replace
+                    </button>
+                    <button type="button" className="text-button" onClick={clearUploadedLogo}>
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <div className="logo-upload-prompt">
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => logoInputRef.current?.click()}
+                    >
+                      Import business logo (PNG / JPEG)
+                    </button>
+                    <small>Max 2 MB · Processed 100% locally, or pick a vector emblem below.</small>
+                  </div>
+                )}
+              </div>
+
+              <div className="emblem-grid" role="group" aria-label="Pre-designed business emblems">
+                {EMBLEM_OPTIONS.map((item) => {
+                  const active = !logoDataUrl && logoPreset === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`emblem-btn${active ? ' active' : ''}`}
+                      onClick={() => {
+                        setLogoName('');
+                        setSettings((p) => ({ ...p, logoDataUrl: '', logoPreset: item.id }));
+                      }}
+                    >
+                      <EmblemGlyph preset={item.id} accent={accentHex} initials={brandInitials} size={26} />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <SchemaFields
             schema={tool.optionsSchema.filter((o) => !['layout', 'fields'].includes(o.key))}
             value={settings}
             onChange={setSettings}
           />
+
+          {tool.id === 'pdf-cover-sheet' && (
+            <div className="wm-preview-wrap">
+              <div className="wm-preview-meta">
+                <span className="eyebrow">LIVE COVER SHEET PREVIEW</span>
+                <small>
+                  {String(settings.pageSize || 'A4')} · {String(settings.frameStyle || 'classic')}
+                </small>
+              </div>
+              <div
+                className={`cover-preview-sheet style-${String(settings.frameStyle || 'classic')}`}
+                style={{ '--preview-accent': accentHex } as CSSProperties}
+              >
+                <div className="cover-preview-bar" />
+                <div className="cover-preview-body">
+                  {(logoDataUrl || logoPreset !== 'none') && (
+                    <div
+                      className="cover-preview-mark"
+                      style={{
+                        justifyContent: logoJustify,
+                        opacity: logoOpacity,
+                        transform: `translate(${Number(settings.logoOffsetX || 0) * 0.35}px, ${Number(settings.logoOffsetY || 0) * 0.35}px)`,
+                      }}
+                    >
+                      {logoDataUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={logoDataUrl}
+                          alt="Logo preview"
+                          style={{ maxHeight: `${Math.round(logoSize * 0.48)}px` }}
+                        />
+                      ) : (
+                        <EmblemGlyph
+                          preset={logoPreset}
+                          accent={accentHex}
+                          initials={brandInitials}
+                          size={Math.round(logoSize * 0.52)}
+                        />
+                      )}
+                    </div>
+                  )}
+                  <div
+                    className="cover-preview-titles"
+                    style={{ textAlign: settings.titleAlign === 'center' ? 'center' : 'left' }}
+                  >
+                    <small className="cover-preview-kicker">
+                      {String(settings.label || 'DOCUMENT COVER SHEET').toUpperCase()}
+                    </small>
+                    <strong className="cover-preview-title">
+                      {String(settings.title || files[0]?.file.name.replace(/\.pdf$/i, '') || 'Executive Document Title')}
+                    </strong>
+                    {String(settings.subtitle || '').trim() && (
+                      <span className="cover-preview-sub">{String(settings.subtitle)}</span>
+                    )}
+                  </div>
+                  <div className="cover-preview-rule" />
+                  <div className="cover-preview-meta">
+                    {String(settings.preparedFor || '').trim() && (
+                      <div>
+                        <span>PREPARED FOR</span>
+                        <strong>{String(settings.preparedFor)}</strong>
+                      </div>
+                    )}
+                    {String(settings.preparedBy || '').trim() && (
+                      <div>
+                        <span>PREPARED BY</span>
+                        <strong>{String(settings.preparedBy)}</strong>
+                      </div>
+                    )}
+                    {String(settings.reference || '').trim() && (
+                      <div>
+                        <span>REFERENCE</span>
+                        <strong>{String(settings.reference)}</strong>
+                      </div>
+                    )}
+                    <div>
+                      <span>DATE</span>
+                      <strong>{String(settings.date || new Date().toLocaleDateString('en-CA'))}</strong>
+                    </div>
+                  </div>
+                  {Boolean(settings.confidential) && (
+                    <div className="cover-preview-footer">
+                      CONFIDENTIAL — FOR INTENDED BUSINESS RECIPIENT ONLY
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tool.id === 'pdf-quote-po' && (
+            <div className="wm-preview-wrap">
+              <div className="wm-preview-meta">
+                <span className="eyebrow">LIVE DOCUMENT HEADER PREVIEW</span>
+                <small>
+                  {String(settings.docType || 'Quote')} · {String(settings.currency || 'USD').toUpperCase()}
+                </small>
+              </div>
+              <div
+                className="quote-preview-sheet"
+                style={{ '--preview-accent': accentHex } as CSSProperties}
+              >
+                <div className="quote-preview-bar" />
+                {(logoDataUrl || logoPreset !== 'none') && (
+                  <div
+                    className="cover-preview-mark"
+                    style={{ justifyContent: logoJustify, opacity: logoOpacity }}
+                  >
+                    {logoDataUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={logoDataUrl}
+                        alt="Logo preview"
+                        style={{ maxHeight: `${Math.round(logoSize * 0.44)}px` }}
+                      />
+                    ) : (
+                      <EmblemGlyph
+                        preset={logoPreset}
+                        accent={accentHex}
+                        initials={brandInitials}
+                        size={Math.round(logoSize * 0.48)}
+                      />
+                    )}
+                  </div>
+                )}
+                <div className="quote-preview-top">
+                  <strong>{String(settings.docType || 'QUOTE').toUpperCase()}</strong>
+                  <span>{String(settings.documentNumber || 'QT-1001')}</span>
+                </div>
+                <div className="quote-preview-parties">
+                  <div>
+                    <small>FROM</small>
+                    <span>{String(settings.fromName || 'Your Company Name')}</span>
+                  </div>
+                  <div>
+                    <small>TO</small>
+                    <span>{String(settings.toName || 'Client / Vendor Name')}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tool.id === 'pdf-stamp' && (
+            <div className="wm-preview-wrap">
+              <div className="wm-preview-meta">
+                <span className="eyebrow">LIVE STAMP PREVIEW</span>
+                <small>
+                  {String(settings.placement || 'top-right')} · {String(settings.style || 'boxed')} ·{' '}
+                  {Number(settings.angle ?? -12)}°
+                </small>
+              </div>
+              <div className="wm-preview-sheet">
+                {(() => {
+                  const txt =
+                    (String(settings.customText || '').trim() || String(settings.stamp || 'APPROVED')) +
+                    (settings.reference ? ` · ${String(settings.reference)}` : '');
+                  const col = String(settings.color || '#9e2a2b');
+                  const op = Number(settings.opacity ?? 0.85);
+                  const ang = Number(settings.angle ?? -12);
+                  const place = String(settings.placement || 'top-right');
+                  const st = String(settings.style || 'boxed');
+                  const coords: [number, number][] =
+                    place === 'top-left'
+                      ? [[22, 16]]
+                      : place === 'bottom-left'
+                        ? [[22, 84]]
+                        : place === 'bottom-right'
+                          ? [[76, 84]]
+                          : place === 'center'
+                            ? [[50, 50]]
+                            : place === 'grid-2x2'
+                              ? [
+                                  [28, 28],
+                                  [72, 28],
+                                  [28, 72],
+                                  [72, 72],
+                                ]
+                              : place === 'diagonal-repeat'
+                                ? [
+                                    [26, 22],
+                                    [74, 22],
+                                    [44, 50],
+                                    [26, 78],
+                                    [74, 78],
+                                  ]
+                                : [[74, 16]];
+                  return coords.map(([px, py], i) => (
+                    <span
+                      key={i}
+                      className="wm-preview-stamp"
+                      style={{
+                        left: `${px}%`,
+                        top: `${py}%`,
+                        color: col,
+                        opacity: op,
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        padding: st === 'plain' ? '0' : '3px 6px',
+                        border:
+                          st === 'plain'
+                            ? 'none'
+                            : st === 'double-border'
+                              ? `2px double ${col}`
+                              : `1.5px solid ${col}`,
+                        background: st === 'filled' ? `${col}22` : 'transparent',
+                        transform: `translate(-50%, -50%) rotate(${ang}deg)`,
+                      }}
+                    >
+                      {txt}
+                    </span>
+                  ));
+                })()}
+              </div>
+            </div>
+          )}
+
+          {tool.id === 'pdf-highlight' && (
+            <div className="wm-preview-wrap">
+              <div className="wm-preview-meta">
+                <span className="eyebrow">LIVE HIGHLIGHT STYLE PREVIEW</span>
+                <small>
+                  {String(settings.style || 'solid')} · {Math.round(Number(settings.opacity ?? 0.3) * 100)}%
+                </small>
+              </div>
+              <div className="highlight-preview-box">
+                <span className="hl-sample-text">
+                  Quarterly financial summary &amp; approved client deliverables
+                </span>
+                <span
+                  className={`hl-overlay style-${String(settings.style || 'solid')}`}
+                  style={{
+                    '--hl-color': String(settings.color || '#ffdc4a'),
+                    '--hl-opacity': Number(settings.opacity ?? 0.3),
+                  } as React.CSSProperties}
+                />
+              </div>
+            </div>
+          )}
+
           <div className="sticky-action-bar">
             <button
               className="primary run-button"

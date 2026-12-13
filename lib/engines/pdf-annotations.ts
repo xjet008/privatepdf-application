@@ -356,9 +356,24 @@ export async function annotatePdf(
         width = Number(o.width ?? 180),
         height = Number(o.height ?? 40);
       const b = visualRectangle(page, left, top, width, height);
-      if (operation === 'highlight')
-        page.drawRectangle({ ...b, color, opacity: Number(o.opacity ?? 0.3) });
-      else if (operation === 'add-links') {
+      if (operation === 'highlight') {
+        const style = String(o.style || 'solid');
+        const op = Number(o.opacity ?? 0.3);
+        if (style === 'underline') {
+          const lineH = Math.max(2, Math.min(6, height * 0.15));
+          const u = visualRectangle(page, left, top + height - lineH, width, lineH);
+          page.drawRectangle({ ...u, color, opacity: Math.min(1, Math.max(op, 0.7)) });
+        } else if (style === 'strikethrough') {
+          const lineH = Math.max(1.5, Math.min(4, height * 0.1));
+          const s = visualRectangle(page, left, top + (height - lineH) / 2, width, lineH);
+          page.drawRectangle({ ...s, color, opacity: Math.min(1, Math.max(op, 0.75)) });
+        } else if (style === 'callout-box') {
+          page.drawRectangle({ ...b, color, opacity: op });
+          page.drawRectangle({ ...b, borderColor: color, borderWidth: 1.5, borderOpacity: Math.min(1, op + 0.45) });
+        } else {
+          page.drawRectangle({ ...b, color, opacity: op });
+        }
+      } else if (operation === 'add-links') {
         const url = safeLink(o.url);
         const annotation = doc.context.obj({
           Type: 'Annot',
@@ -378,13 +393,36 @@ export async function annotatePdf(
                 height:
                   Math.min(width / embedded.width, height / embedded.height) * embedded.height,
               };
-        const p = frame.point(left + (width - fit.width) / 2, top + (height + fit.height) / 2);
+        const placement = String(o.placement || 'custom');
+        const pad = 36;
+        const targetLeft =
+          placement === 'top-left' || placement === 'bottom-left'
+            ? pad
+            : placement === 'top-right' || placement === 'bottom-right'
+              ? Math.max(pad, frame.width - pad - fit.width)
+              : placement === 'center'
+                ? (frame.width - fit.width) / 2
+                : left + (width - fit.width) / 2;
+        const targetTop =
+          placement === 'top-left' || placement === 'top-right'
+            ? pad
+            : placement === 'bottom-left' || placement === 'bottom-right'
+              ? Math.max(pad, frame.height - pad - fit.height)
+              : placement === 'center'
+                ? (frame.height - fit.height) / 2
+                : top + (height - fit.height) / 2;
+        const angleDeg = Number.isFinite(Number(o.angle)) ? Number(o.angle) : 0;
+        const p = frame.point(targetLeft, targetTop + fit.height);
         page.drawImage(embedded, {
           ...p,
           ...fit,
-          rotate: degrees(frame.rotation),
+          rotate: degrees(frame.rotation + angleDeg),
           opacity: Number(o.opacity ?? 1),
         });
+        if (o.showBorder) {
+          const imgBox = visualRectangle(page, targetLeft, targetTop, fit.width, fit.height);
+          page.drawRectangle({ ...imgBox, borderColor: color, borderWidth: 1.2, opacity: Number(o.opacity ?? 1) });
+        }
       } else throw new Error('Unsupported PDF annotation operation.');
     }
     ctx.progress({ stage: 'Updating PDF pages', completed: n + 1, total: selected.length });
