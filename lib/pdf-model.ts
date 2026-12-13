@@ -11,6 +11,13 @@ export type Options = {
   padding: number;
   fontSize: number;
   opacity: number;
+  watermarkLayout: 'single' | 'grid-2x2' | 'grid-3x3' | 'diagonal-repeat' | 'header-footer' | 'custom-grid';
+  watermarkRows: number;
+  watermarkCols: number;
+  watermarkAngle: number;
+  watermarkFont: 'sans' | 'sans-bold' | 'serif' | 'serif-bold' | 'serif-italic' | 'mono';
+  watermarkColor: string;
+  watermarkSpacing: number;
   pageSize: 'A4' | 'Letter' | 'Original';
   format: 'png' | 'jpeg' | 'webp';
   scale: number;
@@ -45,6 +52,13 @@ export const defaults: Options = {
   padding: 6,
   fontSize: 36,
   opacity: 0.18,
+  watermarkLayout: 'single',
+  watermarkRows: 3,
+  watermarkCols: 2,
+  watermarkAngle: 30,
+  watermarkFont: 'sans-bold',
+  watermarkColor: '#264a40',
+  watermarkSpacing: 100,
   pageSize: 'A4',
   format: 'png',
   scale: 1.5,

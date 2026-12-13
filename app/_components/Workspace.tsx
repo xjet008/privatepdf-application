@@ -1025,6 +1025,60 @@ function WorkspaceInner() {
                                 onChange={(e) => patch('text', e.target.value)}
                               />
                             </Field>
+                            <Field label="Placement &amp; repetition">
+                              <select
+                                value={options.watermarkLayout}
+                                onChange={(e) =>
+                                  patch(
+                                    'watermarkLayout',
+                                    e.target.value as Options['watermarkLayout'],
+                                  )
+                                }
+                              >
+                                <option value="single">Single centered</option>
+                                <option value="grid-2x2">Repeated grid (2 × 2 · 4 per page)</option>
+                                <option value="grid-3x3">Repeated grid (3 × 3 · 9 per page)</option>
+                                <option value="diagonal-repeat">Full-page diagonal tile</option>
+                                <option value="header-footer">Top &amp; bottom banners</option>
+                                <option value="custom-grid">Custom rows × columns</option>
+                              </select>
+                            </Field>
+                            {options.watermarkLayout === 'custom-grid' && (
+                              <>
+                                <NumberField
+                                  label="Rows per page"
+                                  min={1}
+                                  max={8}
+                                  value={options.watermarkRows}
+                                  onChange={(n) => patch('watermarkRows', n)}
+                                />
+                                <NumberField
+                                  label="Columns per page"
+                                  min={1}
+                                  max={8}
+                                  value={options.watermarkCols}
+                                  onChange={(n) => patch('watermarkCols', n)}
+                                />
+                              </>
+                            )}
+                            <Field label="Font style">
+                              <select
+                                value={options.watermarkFont}
+                                onChange={(e) =>
+                                  patch(
+                                    'watermarkFont',
+                                    e.target.value as Options['watermarkFont'],
+                                  )
+                                }
+                              >
+                                <option value="sans-bold">Helvetica Bold (Clean)</option>
+                                <option value="sans">Helvetica Regular</option>
+                                <option value="serif-bold">Times Bold (Classical)</option>
+                                <option value="serif">Times Regular</option>
+                                <option value="serif-italic">Times Italic</option>
+                                <option value="mono">Courier Bold (Stamp)</option>
+                              </select>
+                            </Field>
                             <NumberField
                               label="Font size"
                               min={6}
@@ -1032,16 +1086,182 @@ function WorkspaceInner() {
                               value={options.fontSize}
                               onChange={(n) => patch('fontSize', n)}
                             />
+                            <div className="field">
+                              <label>Orientation ({options.watermarkAngle}°)</label>
+                              <div className="wm-chip-row" role="group" aria-label="Orientation presets">
+                                {[
+                                  { label: 'Diagonal', deg: 30 },
+                                  { label: '45°', deg: 45 },
+                                  { label: '-45°', deg: -45 },
+                                  { label: 'Horizontal', deg: 0 },
+                                  { label: 'Vertical', deg: 90 },
+                                ].map((preset) => (
+                                  <button
+                                    key={preset.label}
+                                    type="button"
+                                    className={`wm-chip ${options.watermarkAngle === preset.deg ? 'active' : ''}`}
+                                    onClick={() => patch('watermarkAngle', preset.deg)}
+                                  >
+                                    {preset.label}
+                                  </button>
+                                ))}
+                              </div>
+                              <input
+                                type="range"
+                                aria-label="Watermark angle in degrees"
+                                min={-90}
+                                max={90}
+                                step={5}
+                                value={options.watermarkAngle}
+                                onChange={(e) => patch('watermarkAngle', Number(e.target.value))}
+                              />
+                            </div>
+                            <div className="field">
+                              <label>Color</label>
+                              <div className="wm-color-row">
+                                {[
+                                  { name: 'Forest Ink', hex: '#264a40' },
+                                  { name: 'Crimson', hex: '#9e2a2b' },
+                                  { name: 'Navy Legal', hex: '#1e3a5f' },
+                                  { name: 'Slate', hex: '#4b5563' },
+                                  { name: 'Antique Brass', hex: '#80643c' },
+                                ].map((c) => (
+                                  <button
+                                    key={c.hex}
+                                    type="button"
+                                    className={`wm-swatch ${options.watermarkColor.toLowerCase() === c.hex ? 'active' : ''}`}
+                                    style={{ backgroundColor: c.hex }}
+                                    title={c.name}
+                                    aria-label={`Use ${c.name} color`}
+                                    onClick={() => patch('watermarkColor', c.hex)}
+                                  />
+                                ))}
+                                <input
+                                  type="color"
+                                  aria-label="Custom watermark color"
+                                  className="wm-color-picker"
+                                  value={options.watermarkColor}
+                                  onChange={(e) => patch('watermarkColor', e.target.value)}
+                                />
+                              </div>
+                            </div>
                             <Field label={`Opacity · ${Math.round(options.opacity * 100)}%`}>
                               <input
                                 type="range"
                                 min={0.05}
-                                max={0.7}
+                                max={0.85}
                                 step={0.05}
                                 value={options.opacity}
                                 onChange={(e) => patch('opacity', Number(e.target.value))}
                               />
                             </Field>
+                            {options.watermarkLayout !== 'single' &&
+                              options.watermarkLayout !== 'header-footer' && (
+                                <Field label={`Repeat spacing · ${options.watermarkSpacing}%`}>
+                                  <input
+                                    type="range"
+                                    min={60}
+                                    max={160}
+                                    step={10}
+                                    value={options.watermarkSpacing}
+                                    onChange={(e) =>
+                                      patch('watermarkSpacing', Number(e.target.value))
+                                    }
+                                  />
+                                </Field>
+                              )}
+                            <div className="wm-preview-wrap full" aria-label="Live watermark preview">
+                              <div className="wm-preview-meta">
+                                <span className="eyebrow">LIVE STYLE PREVIEW</span>
+                                <small>
+                                  {options.watermarkLayout === 'single'
+                                    ? '1 watermark / page'
+                                    : options.watermarkLayout === 'header-footer'
+                                      ? '2 banners / page'
+                                      : options.watermarkLayout === 'grid-2x2'
+                                        ? '4 watermarks / page (2×2)'
+                                        : options.watermarkLayout === 'grid-3x3'
+                                          ? '9 watermarks / page (3×3)'
+                                          : options.watermarkLayout === 'diagonal-repeat'
+                                            ? 'Staggered full-page tile'
+                                            : `${Math.max(1, Math.min(8, options.watermarkRows || 1)) * Math.max(1, Math.min(8, options.watermarkCols || 1))} watermarks / page (${options.watermarkRows}×${options.watermarkCols})`}
+                                  {' · '}
+                                  {options.watermarkAngle}°
+                                </small>
+                              </div>
+                              <div className="wm-preview-sheet">
+                                {(() => {
+                                  const layout = options.watermarkLayout;
+                                  const rows =
+                                    layout === 'single'
+                                      ? 1
+                                      : layout === 'header-footer'
+                                        ? 2
+                                        : layout === 'grid-2x2'
+                                          ? 2
+                                          : layout === 'grid-3x3'
+                                            ? 3
+                                            : layout === 'diagonal-repeat'
+                                              ? 4
+                                              : Math.max(1, Math.min(8, options.watermarkRows || 1));
+                                  const cols =
+                                    layout === 'single' || layout === 'header-footer'
+                                      ? 1
+                                      : layout === 'grid-2x2'
+                                        ? 2
+                                        : layout === 'grid-3x3'
+                                          ? 3
+                                          : layout === 'diagonal-repeat'
+                                            ? 3
+                                            : Math.max(1, Math.min(8, options.watermarkCols || 1));
+                                  const fontFamily = options.watermarkFont.startsWith('serif')
+                                    ? "Georgia, 'Times New Roman', serif"
+                                    : options.watermarkFont === 'mono'
+                                      ? "'Courier New', Courier, monospace"
+                                      : "system-ui, -apple-system, 'Segoe UI', sans-serif";
+                                  const fontWeight = options.watermarkFont.includes('bold') || options.watermarkFont === 'mono' ? 700 : 400;
+                                  const fontStyle = options.watermarkFont.includes('italic') ? 'italic' : 'normal';
+                                  const scaledSize = Math.max(7, Math.min(20, options.fontSize * 0.34));
+                                  const items: { x: number; y: number }[] = [];
+                                  if (layout === 'single') {
+                                    items.push({ x: 50, y: 50 });
+                                  } else if (layout === 'header-footer') {
+                                    items.push({ x: 50, y: 12 }, { x: 50, y: 88 });
+                                  } else {
+                                    for (let r = 0; r < rows; r++) {
+                                      const y = rows === 1 ? 50 : 12 + (76 * (r + 0.5)) / rows;
+                                      for (let c = 0; c < cols; c++) {
+                                        const stagger =
+                                          layout === 'diagonal-repeat' && r % 2 === 1 ? 14 : 0;
+                                        const x =
+                                          (cols === 1 ? 50 : 12 + (76 * (c + 0.5)) / cols) +
+                                          stagger;
+                                        if (x <= 96) items.push({ x, y });
+                                      }
+                                    }
+                                  }
+                                  return items.map((pt, idx) => (
+                                    <span
+                                      key={idx}
+                                      className="wm-preview-stamp"
+                                      style={{
+                                        left: `${pt.x}%`,
+                                        top: `${pt.y}%`,
+                                        color: options.watermarkColor,
+                                        opacity: options.opacity,
+                                        fontSize: `${scaledSize}px`,
+                                        fontFamily,
+                                        fontWeight,
+                                        fontStyle,
+                                        transform: `translate(-50%, -50%) rotate(${-options.watermarkAngle}deg)`,
+                                      }}
+                                    >
+                                      {options.text || 'CONFIDENTIAL'}
+                                    </span>
+                                  ));
+                                })()}
+                              </div>
+                            </div>
                           </>
                         )}
                         {['numbers', 'bates'].includes(active) && (

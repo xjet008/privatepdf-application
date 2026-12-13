@@ -361,7 +361,31 @@ export async function processPdf(
         o.padding > 12
       )
         throw new Error('Use a nonnegative whole starting number and 1–12 padding digits.');
-      const font = await doc.embedFont(StandardFonts.Helvetica);
+      const fontMap = {
+        sans: StandardFonts.Helvetica,
+        'sans-bold': StandardFonts.HelveticaBold,
+        serif: StandardFonts.TimesRoman,
+        'serif-bold': StandardFonts.TimesRomanBold,
+        'serif-italic': StandardFonts.TimesRomanItalic,
+        mono: StandardFonts.CourierBold,
+      } as const;
+      const chosenStandardFont =
+        id === 'watermark'
+          ? fontMap[o.watermarkFont || 'sans-bold'] || StandardFonts.HelveticaBold
+          : StandardFonts.Helvetica;
+      const font = await doc.embedFont(chosenStandardFont);
+      const parseHexColor = (hex?: string) => {
+        const clean = (hex || '').trim().replace(/^#/, '');
+        if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+          return rgb(
+            parseInt(clean.slice(0, 2), 16) / 255,
+            parseInt(clean.slice(2, 4), 16) / 255,
+            parseInt(clean.slice(4, 6), 16) / 255,
+          );
+        }
+        return rgb(0.15, 0.29, 0.25);
+      };
+      const wmColor = id === 'watermark' ? parseHexColor(o.watermarkColor) : rgb(0.15, 0.29, 0.25);
       for (const [index, i] of selected.entries()) {
         const page = doc.getPage(i),
           visual = visualPage(page),
@@ -381,24 +405,96 @@ export async function processPdf(
           o.opacity > 1
         )
           throw new Error('Use a font size of 6–120 and opacity between 0 and 1.');
+
+        if (id !== 'watermark') {
+          const size = Math.min(
+            fontSize,
+            (width - 40) / Math.max(1, font.widthOfTextAtSize(label, 1)),
+          );
+          const tw = font.widthOfTextAtSize(label, size);
+          const x =
+            o.position === 'left' ? 24 : o.position === 'right' ? width - tw - 24 : (width - tw) / 2;
+          page.drawText(label, {
+            ...visual.point(x, 24),
+            size,
+            font,
+            rotate: degrees(visual.rotation),
+            color: wmColor,
+            opacity: 1,
+          });
+          continue;
+        }
+
+        const layout = o.watermarkLayout || 'single';
+        const angleDeg = Number.isFinite(o.watermarkAngle)
+          ? Math.max(-180, Math.min(180, o.watermarkAngle))
+          : 30;
+        const rad = (angleDeg * Math.PI) / 180;
+        const spacingFactor = Number.isFinite(o.watermarkSpacing)
+          ? Math.max(0.5, Math.min(2, o.watermarkSpacing / 100))
+          : 1;
+        const maxWidth = layout === 'single' ? width - 40 : width * 0.65;
         const size = Math.min(
           fontSize,
-          (width - 40) / Math.max(1, font.widthOfTextAtSize(label, 1)),
+          maxWidth / Math.max(1, font.widthOfTextAtSize(label, 1)),
         );
         const tw = font.widthOfTextAtSize(label, size);
-        const x =
-          o.position === 'left' ? 24 : o.position === 'right' ? width - tw - 24 : (width - tw) / 2;
-        page.drawText(label, {
-          ...visual.point(
-            id === 'watermark' ? (width - tw * Math.cos(Math.PI / 6)) / 2 : x,
-            id === 'watermark' ? height / 2 - tw / 4 : 24,
-          ),
-          size,
-          font,
-          rotate: degrees(visual.rotation + (id === 'watermark' ? 30 : 0)),
-          color: rgb(0.15, 0.29, 0.25),
-          opacity: id === 'watermark' ? o.opacity : 1,
-        });
+        const th = size * 0.72;
+
+        const drawCentered = (cx: number, cy: number) => {
+          const dx = (tw / 2) * Math.cos(rad) - (th / 2) * Math.sin(rad);
+          const dy = (tw / 2) * Math.sin(rad) + (th / 2) * Math.cos(rad);
+          page.drawText(label, {
+            ...visual.point(cx - dx, cy - dy),
+            size,
+            font,
+            rotate: degrees(visual.rotation + angleDeg),
+            color: wmColor,
+            opacity: o.opacity,
+          });
+        };
+
+        if (layout === 'single') {
+          drawCentered(width / 2, height / 2);
+        } else if (layout === 'header-footer') {
+          drawCentered(width / 2, height - Math.max(36, size * 1.4));
+          drawCentered(width / 2, Math.max(36, size * 1.4));
+        } else if (layout === 'diagonal-repeat') {
+          const stepX = Math.max(tw + 48, width / 3) * spacingFactor;
+          const stepY = Math.max(size * 3.2, height / 4.5) * spacingFactor;
+          let rowIndex = 0;
+          for (let cy = stepY * 0.5; cy < height + stepY * 0.25; cy += stepY) {
+            const offsetX = rowIndex % 2 === 1 ? stepX * 0.5 : 0;
+            for (let cx = stepX * 0.35 + offsetX; cx < width + stepX * 0.25; cx += stepX) {
+              drawCentered(cx, cy);
+            }
+            rowIndex++;
+          }
+        } else {
+          const rows =
+            layout === 'grid-2x2'
+              ? 2
+              : layout === 'grid-3x3'
+                ? 3
+                : Math.max(1, Math.min(8, Math.round(o.watermarkRows || 3)));
+          const cols =
+            layout === 'grid-2x2'
+              ? 2
+              : layout === 'grid-3x3'
+                ? 3
+                : Math.max(1, Math.min(8, Math.round(o.watermarkCols || 2)));
+          const padX = Math.min(width * 0.14, 56 * spacingFactor);
+          const padY = Math.min(height * 0.14, 56 * spacingFactor);
+          const usableW = Math.max(1, width - padX * 2);
+          const usableH = Math.max(1, height - padY * 2);
+          for (let r = 0; r < rows; r++) {
+            const cy = rows === 1 ? height / 2 : padY + (usableH * (r + 0.5)) / rows;
+            for (let c = 0; c < cols; c++) {
+              const cx = cols === 1 ? width / 2 : padX + (usableW * (c + 0.5)) / cols;
+              drawCentered(cx, cy);
+            }
+          }
+        }
       }
       if (id === 'bates') batesOffset += selected.length;
     }
